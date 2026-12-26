@@ -1,0 +1,1879 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVE HELPERS ====================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function affectedOnly(fields) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(fields);
+    }
+
+    function isDmMember(pairId) {
+      return isSignedIn()
+        && pairId is string
+        && pairId.size() >= 3
+        && pairId.size() <= 260
+        && pairId != request.auth.uid + '_' + request.auth.uid
+        && (
+          pairId.matches('^' + request.auth.uid + '_[A-Za-z0-9_\\-]+$')
+          || pairId.matches('^[A-Za-z0-9_\\-]+_' + request.auth.uid + '$')
+        );
+    }
+
+    function isValidAvatarUrl(v) {
+      return v is string && (
+        v == '' ||
+        (v.size() <= 1024 && v.matches('^https://[^\\s"<>]+$'))
+      );
+    }
+
+    function isValidAvatarVer(v) {
+      return v is number && v >= 0 && v <= 10000000000000;
+    }
+
+    function isValidAvatarDataUrl(v) {
+      return v is string
+        && v.size() >= 24
+        && v.size() <= 100000
+        && v.matches('^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidAvatarDoc(data) {
+      return data.keys().hasAll(['uid', 'dataUrl', 'mimeType', 'bytes', 'ver', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dataUrl', 'mimeType', 'bytes', 'ver', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidAvatarDataUrl(data.dataUrl)
+        && data.mimeType in ['image/webp', 'image/jpeg']
+        && data.bytes is number && data.bytes >= 1 && data.bytes <= 102400
+        && data.ver is number && data.ver >= 1 && data.ver <= 10000000000000
+        && data.updatedAt is timestamp;
+    }
+
+    function pad2(n) {
+      return [
+        '00', '01', '02', '03', '04', '05', '06', '07', '08', '09',
+        '10', '11', '12', '13', '14', '15', '16', '17', '18', '19',
+        '20', '21', '22', '23', '24', '25', '26', '27', '28', '29',
+        '30', '31'
+      ][n];
+    }
+
+    function karachiDayAt(ts) {
+      return string(ts.year()) + '-' + pad2(ts.month()) + '-' + pad2(ts.day());
+    }
+
+    function isCurrentKarachiDay(dayKey) {
+      return dayKey is string
+        && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (
+          dayKey == karachiDayAt(request.time + duration.value(5, 'h'))
+          || dayKey == karachiDayAt(request.time + duration.value(5, 'h') - duration.value(2, 'm'))
+          || dayKey == karachiDayAt(request.time + duration.value(5, 'h') + duration.value(2, 'm'))
+        );
+    }
+
+    function isCurrentDailyLimitId(limitId) {
+      return limitId is string && (
+        limitId == request.auth.uid + '_' + karachiDayAt(request.time + duration.value(5, 'h'))
+        || limitId == request.auth.uid + '_' + karachiDayAt(request.time + duration.value(5, 'h') - duration.value(2, 'm'))
+        || limitId == request.auth.uid + '_' + karachiDayAt(request.time + duration.value(5, 'h') + duration.value(2, 'm'))
+      );
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidUsernameDoc(data) {
+      return data.keys().hasAll(['uid'])
+        && data.keys().hasOnly(['uid'])
+        && isValidId(data.uid);
+    }
+
+    function isValidPlayerStats(stats) {
+      return stats is map
+        && stats.keys().hasAll(['buildings', 'completedTrades', 'tradesSent', 'tradesReceived', 'cashTraded', 'gemsTraded'])
+        && stats.keys().hasOnly(['buildings', 'completedTrades', 'tradesSent', 'tradesReceived', 'cashTraded', 'gemsTraded'])
+        && stats.buildings is number && stats.buildings >= 0 && stats.buildings <= 1000000
+        && stats.completedTrades is number && stats.completedTrades >= 0 && stats.completedTrades <= 1000000
+        && stats.tradesSent is number && stats.tradesSent >= 0 && stats.tradesSent <= 1000000
+        && stats.tradesReceived is number && stats.tradesReceived >= 0 && stats.tradesReceived <= 1000000
+        && stats.cashTraded is number && stats.cashTraded >= 0 && stats.cashTraded <= 100000000000000
+        && stats.gemsTraded is number && stats.gemsTraded >= 0 && stats.gemsTraded <= 1000000000000;
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+          'username', 'usernameLower', 'countryCode', 'countryName',
+          'gdp', 'cash', 'gems', 'level', 'rank', 'lastSeen', 'stats'
+        ])
+        && data.keys().hasOnly([
+          'username', 'usernameLower', 'countryCode', 'countryName',
+          'gdp', 'cash', 'gems', 'buddyCoins', 'level', 'rank', 'lastSeen', 'stats', 'createdAt',
+          'subTier', 'subExp', 'cosFrame', 'cosNameFx', 'cosBadge', 'cosAnim', 'cosLbAnim', 'eqStk',
+          'natDev', 'pop', 'techCount', 'megaCount', 'tradeScore', 'stability', 'avatarUrl', 'avatarVer'
+        ])
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 16
+        && data.username.matches('^[A-Za-z0-9_]{3,16}$')
+        && data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 16
+        && data.usernameLower.matches('^[a-z0-9_]{3,16}$')
+        && data.username.lower() == data.usernameLower
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 3
+        && data.countryCode.matches('^[A-Za-z]{2,3}$')
+        && data.countryName is string && data.countryName.size() >= 1 && data.countryName.size() <= 64
+        && data.gdp is number && data.gdp >= 0 && data.gdp <= 10000000000000
+        && data.cash is number && data.cash >= 0 && data.cash <= 10000000000000
+        && data.gems is number && data.gems >= 0 && data.gems <= 1000000000
+        && (!('buddyCoins' in data) || (data.buddyCoins is number && data.buddyCoins >= 0 && data.buddyCoins <= 1000000))
+        && data.level is number && data.level >= 1 && data.level <= 10000000
+        && data.rank is number && data.rank >= 0 && data.rank <= 25
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && data.lastSeen is timestamp
+        && (!('subTier' in data) || data.subTier in ['', 'daily', 'weekly', 'monthly'])
+        && (!('subExp' in data) || (data.subExp is number && data.subExp >= 0 && data.subExp <= 10000000000000))
+        && (!('cosFrame' in data) || (data.cosFrame is string && data.cosFrame.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosNameFx' in data) || (data.cosNameFx is string && data.cosNameFx.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosBadge' in data) || (data.cosBadge is string && data.cosBadge.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosAnim' in data) || (data.cosAnim is string && data.cosAnim.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosLbAnim' in data) || (data.cosLbAnim is string && data.cosLbAnim.matches('^[a-z0-9_]{0,36}$')))
+        && (!('eqStk' in data) || (data.eqStk is string && data.eqStk.matches('^[a-z0-9_]{0,36}$')))
+        && (!('natDev' in data) || (data.natDev is number && data.natDev >= 0 && data.natDev <= 1000000))
+        && (!('pop' in data) || (data.pop is number && data.pop >= 0 && data.pop <= 1000000))
+        && (!('techCount' in data) || (data.techCount is number && data.techCount >= 0 && data.techCount <= 1000))
+        && (!('megaCount' in data) || (data.megaCount is number && data.megaCount >= 0 && data.megaCount <= 1000))
+        && (!('tradeScore' in data) || (data.tradeScore is number && data.tradeScore >= 0 && data.tradeScore <= 100000000000000))
+        && (!('stability' in data) || (data.stability is number && data.stability >= 0 && data.stability <= 100))
+        && (!('avatarUrl' in data) || isValidAvatarUrl(data.avatarUrl))
+        && (!('avatarVer' in data) || isValidAvatarVer(data.avatarVer))
+        && isValidPlayerStats(data.stats);
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['cash', 'gems', 'stk', 'rev', 'sid', 't'])
+        && data.keys().hasOnly([
+          'cash', 'gems', 'buddyCoins', 'lastBuddyClaimDay',
+          'stk', 'rev', 'sid', 't', 'tradeId'
+        ])
+        && data.cash is number && data.cash >= 0 && data.cash <= 10000000000000
+        && data.gems is number && data.gems >= 0 && data.gems <= 1000000000
+        && (!('buddyCoins' in data) || (data.buddyCoins is number && data.buddyCoins >= 0 && data.buddyCoins <= 1000000))
+        && (!('lastBuddyClaimDay' in data) || (
+          data.lastBuddyClaimDay is string
+          && data.lastBuddyClaimDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        ))
+        && data.stk is map && data.stk.size() <= 75
+        && data.rev is number && data.rev >= 1 && data.rev <= 1000000000
+        && data.sid is string && data.sid.size() >= 1 && data.sid.size() <= 128
+        && data.t is timestamp
+        && (!('tradeId' in data) || isValidId(data.tradeId));
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['sid', 't'])
+        && data.keys().hasOnly(['sid', 't'])
+        && data.sid is string && data.sid.size() >= 1 && data.sid.size() <= 128
+        && data.t is timestamp;
+    }
+
+    function isValidGxExp(exp) {
+      return exp is map
+        && exp.size() <= 10
+        && exp.keys().hasOnly(['sal', 'el', 'inf', 'total', 'paid', 'n', 't'])
+        && (!('sal' in exp) || (exp.sal is number && exp.sal >= 0 && exp.sal <= 10000000000000))
+        && (!('el' in exp) || (exp.el is number && exp.el >= 0 && exp.el <= 10000000000000))
+        && (!('inf' in exp) || (exp.inf is number && exp.inf >= 0 && exp.inf <= 10000000000000))
+        && (!('total' in exp) || (exp.total is number && exp.total >= 0 && exp.total <= 10000000000000))
+        && (!('paid' in exp) || (exp.paid is number && exp.paid >= 0 && exp.paid <= 10000000000000))
+        && (!('n' in exp) || (exp.n is number && exp.n >= 0 && exp.n <= 1000000))
+        && (!('t' in exp) || (exp.t is number && exp.t >= 0 && exp.t <= 10000000000000));
+    }
+
+    function isValidSaveGx(gx) {
+      return gx is map
+        && gx.size() <= 16
+        && gx.keys().hasOnly(['cond', 'lvl', 'acc', 'blk', 'pb', 'ph', 'log', 'exp'])
+        && (!('cond' in gx) || (gx.cond is map && gx.cond.size() <= 12))
+        && (!('lvl' in gx) || (gx.lvl is map && gx.lvl.size() <= 60))
+        && (!('acc' in gx) || (gx.acc is number && gx.acc >= 0 && gx.acc <= 300))
+        && (!('blk' in gx) || (gx.blk is number && gx.blk >= 0 && gx.blk <= 1000000))
+        && (!('pb' in gx) || (gx.pb is number && gx.pb >= 0 && gx.pb <= 0.4))
+        && (!('ph' in gx) || (gx.ph is number && gx.ph >= 0 && gx.ph <= 16))
+        && (!('log' in gx) || (gx.log is list && gx.log.size() <= 16))
+        && (!('exp' in gx) || gx.exp == null || isValidGxExp(gx.exp));
+    }
+
+    function isValidSavePolicies(s) {
+      return (!('tax' in s) || (s.tax is number && s.tax >= 5 && s.tax <= 45))
+        && (!('wel' in s) || (s.wel is number && s.wel >= 0 && s.wel <= 50))
+        && (!('edu' in s) || (s.edu is number && s.edu >= 0 && s.edu <= 30))
+        && (!('fuel' in s) || (s.fuel is number && s.fuel >= 0 && s.fuel <= 50))
+        && (!('carbon' in s) || (s.carbon is number && s.carbon >= 0 && s.carbon <= 30))
+        && (!('luxury' in s) || (s.luxury is number && s.luxury >= 0 && s.luxury <= 25))
+        && (!('corp' in s) || (s.corp is number && s.corp >= 0 && s.corp <= 30))
+        && (!('gst' in s) || (s.gst is number && s.gst >= 0 && s.gst <= 25))
+        && (!('prop' in s) || (s.prop is number && s.prop >= 0 && s.prop <= 15))
+        && (!('duty' in s) || (s.duty is number && s.duty >= 0 && s.duty <= 30))
+        && (!('tourism' in s) || (s.tourism is number && s.tourism >= 0 && s.tourism <= 20))
+        && (!('digital' in s) || (s.digital is number && s.digital >= 0 && s.digital <= 20))
+        && (!('wealth' in s) || (s.wealth is number && s.wealth >= 0 && s.wealth <= 20))
+        && (!('rd' in s) || (s.rd is number && s.rd >= 0 && s.rd <= 25))
+        && (!('green' in s) || (s.green is number && s.green >= 0 && s.green <= 25))
+        && (!('transitSub' in s) || (s.transitSub is number && s.transitSub >= 0 && s.transitSub <= 25));
+    }
+
+    // Compatible with cleanSavePayload() in src/game/rules.ts (v2.14.0):
+    // strict { save } envelope, top-level allowlist, numeric bounds (is number for JS floats),
+    // v2Pack chunked provBudgetLog (<= 50 chunks), and legacy provinces/provTxs preservation.
+    function isValidSave(data) {
+      return data is map
+        && data.keys().hasAll(['save'])
+        && data.keys().hasOnly(['save'])
+        && data.save is map
+        && data.save.size() <= 72
+        && data.save.keys().hasOnly([
+          'cash', 'gems', 'buddyCoins', 'taxPool', 'day', 'b', 'tax', 'wel', 'hap', 'appr', 'pop',
+          'boost', 'claimed', 'milestones', 'crateCd', 't', 'ev', 'edu', 'hist', 'stk',
+          'streak', 'lastDaily', 'set', 'fuel', 'carbon', 'luxury', 'corp', 'gst', 'prop',
+          'duty', 'tourism', 'digital', 'wealth', 'rd', 'green', 'transitSub', 'questDay',
+          'questIds', 'rank', 'activeFx', 'boosterCd', 'fused', 'gov', 'govT', 'gx',
+          'sub', 'queueSub', 'subPromo', 'tech', 'provinces', 'provBudgetLog', 'provTxs'
+        ])
+        && (!('cash' in data.save) || (data.save.cash is number && data.save.cash >= 0 && data.save.cash <= 10000000000000))
+        && (!('gems' in data.save) || (data.save.gems is number && data.save.gems >= 0 && data.save.gems <= 1000000000))
+        && (!('buddyCoins' in data.save) || (data.save.buddyCoins is number && data.save.buddyCoins >= 0 && data.save.buddyCoins <= 1000000))
+        && (!('taxPool' in data.save) || (data.save.taxPool is number && data.save.taxPool >= 0 && data.save.taxPool <= 10000000000000))
+        && (!('day' in data.save) || (data.save.day is number && data.save.day >= 0 && data.save.day <= 100000000))
+        && (!('rank' in data.save) || (data.save.rank is number && data.save.rank >= 0 && data.save.rank <= 25))
+        && (!('boost' in data.save) || (data.save.boost is number && data.save.boost >= 0 && data.save.boost <= 30))
+        && (!('crateCd' in data.save) || (data.save.crateCd is number && data.save.crateCd >= 0 && data.save.crateCd <= 10000000000000))
+        && (!('t' in data.save) || (data.save.t is number && data.save.t >= 0 && data.save.t <= 10000000000000))
+        && (!('ev' in data.save) || (data.save.ev is number && data.save.ev >= 0 && data.save.ev <= 1000))
+        && (!('lastDaily' in data.save) || (data.save.lastDaily is number && data.save.lastDaily >= 0 && data.save.lastDaily <= 10000000000000))
+        && (!('govT' in data.save) || (data.save.govT is number && data.save.govT >= 0 && data.save.govT <= 10000000000000))
+        && (!('fused' in data.save) || (data.save.fused is number && data.save.fused >= 0 && data.save.fused <= 1000000))
+        && (!('streak' in data.save) || (data.save.streak is number && data.save.streak >= 0 && data.save.streak <= 10000))
+        && (!('hap' in data.save) || (data.save.hap is number && data.save.hap >= 0 && data.save.hap <= 100))
+        && (!('appr' in data.save) || (data.save.appr is number && data.save.appr >= 0 && data.save.appr <= 100))
+        && (!('pop' in data.save) || (data.save.pop is number && data.save.pop >= 1 && data.save.pop <= 100000))
+        && isValidSavePolicies(data.save)
+        && (!('gov' in data.save) || data.save.gov in ['rep', 'tech', 'wlf', 'ind'])
+        && (!('b' in data.save) || (data.save.b is map && data.save.b.size() <= 60))
+        && (!('stk' in data.save) || (data.save.stk is map && data.save.stk.size() <= 75))
+        && (!('milestones' in data.save) || (data.save.milestones is map && data.save.milestones.size() <= 80))
+        && (!('claimed' in data.save) || (data.save.claimed is map && data.save.claimed.size() <= 40))
+        && (!('boosterCd' in data.save) || (data.save.boosterCd is map && data.save.boosterCd.size() <= 40))
+        && (!('tech' in data.save) || (data.save.tech is map && data.save.tech.size() <= 16))
+        && (!('gx' in data.save) || isValidSaveGx(data.save.gx))
+        && (!('hist' in data.save) || (data.save.hist is list && data.save.hist.size() <= 60))
+        && (!('questIds' in data.save) || (data.save.questIds is list && data.save.questIds.size() <= 10))
+        && (!('questDay' in data.save) || (data.save.questDay is string && data.save.questDay.size() <= 32))
+        && (!('provBudgetLog' in data.save) || (data.save.provBudgetLog is list && data.save.provBudgetLog.size() <= 50))
+        && (!('provTxs' in data.save) || (data.save.provTxs is list && data.save.provTxs.size() <= 30))
+        && (!('provinces' in data.save) || (data.save.provinces is list && data.save.provinces.size() <= 10))
+        && (!('set' in data.save) || (
+          data.save.set is map
+          && data.save.set.size() <= 10
+          && data.save.set.keys().hasOnly(['sfx', 'vib', 'anim'])
+          && (!('sfx' in data.save.set) || (data.save.set.sfx is number && data.save.set.sfx >= 0 && data.save.set.sfx <= 1))
+          && (!('vib' in data.save.set) || (data.save.set.vib is number && data.save.set.vib >= 0 && data.save.set.vib <= 1))
+          && (!('anim' in data.save.set) || (data.save.set.anim is number && data.save.set.anim >= 0 && data.save.set.anim <= 1))
+        ))
+        && (!('activeFx' in data.save) || (
+          data.save.activeFx is map
+          && data.save.activeFx.size() <= 16
+          && data.save.activeFx.keys().hasOnly(['incomeBoostEnd', 'incomeBoostMult', 'incomeBoostId', 'taxSurge'])
+          && (!('incomeBoostEnd' in data.save.activeFx) || (data.save.activeFx.incomeBoostEnd is number && data.save.activeFx.incomeBoostEnd >= 0 && data.save.activeFx.incomeBoostEnd <= 10000000000000))
+          && (!('incomeBoostMult' in data.save.activeFx) || (data.save.activeFx.incomeBoostMult is number && data.save.activeFx.incomeBoostMult >= 1 && data.save.activeFx.incomeBoostMult <= 1.75))
+          && (!('incomeBoostId' in data.save.activeFx) || (data.save.activeFx.incomeBoostId is string && data.save.activeFx.incomeBoostId.size() <= 32))
+          && (!('taxSurge' in data.save.activeFx) || (data.save.activeFx.taxSurge is number && data.save.activeFx.taxSurge >= 0 && data.save.activeFx.taxSurge <= 1))
+        ))
+        && (!('sub' in data.save) || (
+          data.save.sub is map
+          && data.save.sub.size() <= 8
+          && data.save.sub.keys().hasOnly(['tier', 'exp', 'lastClaimDay'])
+          && (!('tier' in data.save.sub) || data.save.sub.tier in ['daily', 'weekly', 'monthly'])
+          && (!('exp' in data.save.sub) || (data.save.sub.exp is number && data.save.sub.exp >= 0 && data.save.sub.exp <= 10000000000000))
+          && (!('lastClaimDay' in data.save.sub) || (data.save.sub.lastClaimDay is string && data.save.sub.lastClaimDay.size() <= 16))
+        ))
+        && (!('queueSub' in data.save) || (
+          data.save.queueSub is map
+          && data.save.queueSub.size() <= 6
+          && data.save.queueSub.keys().hasOnly(['tier', 'exp', 'slotsBonus'])
+          && (!('tier' in data.save.queueSub) || data.save.queueSub.tier in ['q_2h', 'q_3d', 'q_7d'])
+          && (!('exp' in data.save.queueSub) || (data.save.queueSub.exp is number && data.save.queueSub.exp >= 0 && data.save.queueSub.exp <= 10000000000000))
+          && (!('slotsBonus' in data.save.queueSub) || (data.save.queueSub.slotsBonus is number && data.save.queueSub.slotsBonus >= 0 && data.save.queueSub.slotsBonus <= 20))
+        ))
+        && (!('subPromo' in data.save) || (
+          data.save.subPromo is map
+          && data.save.subPromo.size() <= 8
+          && data.save.subPromo.keys().hasOnly(['weekKey', 'tier', 'pct', 'exp'])
+          && (!('weekKey' in data.save.subPromo) || (data.save.subPromo.weekKey is string && data.save.subPromo.weekKey.size() <= 16))
+          && (!('tier' in data.save.subPromo) || data.save.subPromo.tier in ['daily', 'weekly', 'monthly'])
+          && (!('pct' in data.save.subPromo) || (data.save.subPromo.pct is number && data.save.subPromo.pct >= 5 && data.save.subPromo.pct <= 40))
+          && (!('exp' in data.save.subPromo) || (data.save.subPromo.exp is number && data.save.subPromo.exp >= 0 && data.save.subPromo.exp <= 10000000000000))
+        ));
+    }
+
+    // Ensures client full-save writes on saves/{uid} can only echo the authoritative
+    // wallet.buddyCoins (or 0 / unchanged legacy value before wallet sync) and never mint coins.
+    function isSaveBuddyCoinsClientLocked(uid, isCreate) {
+      return !('buddyCoins' in incoming().save)
+        || (
+          incoming().save.buddyCoins is number
+          && incoming().save.buddyCoins >= 0
+          && incoming().save.buddyCoins <= 1000000
+          && (
+            (
+              existsAfter(/databases/$(database)/documents/players/$(uid)/private/wallet)
+              && 'buddyCoins' in getAfter(/databases/$(database)/documents/players/$(uid)/private/wallet).data
+              && incoming().save.buddyCoins == getAfter(/databases/$(database)/documents/players/$(uid)/private/wallet).data.buddyCoins
+            )
+            || (
+              (
+                !existsAfter(/databases/$(database)/documents/players/$(uid)/private/wallet)
+                || !('buddyCoins' in getAfter(/databases/$(database)/documents/players/$(uid)/private/wallet).data)
+              )
+              && (
+                incoming().save.buddyCoins == 0
+                || (
+                  !isCreate
+                  && 'save' in existing()
+                  && existing().save is map
+                  && 'buddyCoins' in existing().save
+                  && incoming().save.buddyCoins == existing().save.buddyCoins
+                )
+              )
+            )
+          )
+        );
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['type', 'text', 'read', 'from', 'createdAt'])
+        && data.keys().hasOnly([
+          'type', 'text', 'tradeId', 'read', 'from', 'fromName', 'fromCc',
+          'fromAvatarUrl', 'linkTab', 'linkSubTab', 'linkUid', 'createdAt'
+        ])
+        && data.type in [
+          'dm', 'new_offer', 'accepted', 'rejected', 'cancelled', 'expired',
+          'friend_request', 'friend_accepted', 'streak_maintained', 'streak_at_risk', 'buddy_coin_reward'
+        ]
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 200
+        && data.text.matches('(?s).*\\S.*')
+        && data.read is bool
+        && isValidId(data.from)
+        && data.createdAt is timestamp
+        && (!('tradeId' in data) || data.tradeId == null || isValidId(data.tradeId))
+        && (!('fromName' in data) || (data.fromName is string && data.fromName.size() <= 16))
+        && (!('fromCc' in data) || (data.fromCc is string && data.fromCc.size() <= 3))
+        && (!('fromAvatarUrl' in data) || isValidAvatarUrl(data.fromAvatarUrl))
+        && (!('linkTab' in data) || (data.linkTab is string && data.linkTab.size() <= 24))
+        && (!('linkSubTab' in data) || (data.linkSubTab in ['lb', 'friends', 'dm']))
+        && (!('linkUid' in data) || isValidId(data.linkUid));
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['uid', 'type', 'paid', 'progressMs', 'status', 'claimed', 'startedAt', 'lastTickAt'])
+        && data.keys().hasOnly(['uid', 'type', 'paid', 'progressMs', 'status', 'claimed', 'startedAt', 'lastTickAt', 'resolvedAt'])
+        && isValidId(data.uid)
+        && data.type in [
+          'school', 'hospital', 'bridge', 'highway', 'spaceport', 'fusion_grid',
+          'metro_loop', 'ai_corridor', 'seawall_shield', 'trade_canal',
+          'smart_city', 'intl_trade_corridor', 'hsr_network', 'mega_hydro',
+          'intl_fin_district', 'industrial_rev', 'semicon_program',
+          'health_transform', 'edu_revolution', 'agri_modernization', 'tourism_dev'
+        ]
+        && data.paid is number && data.paid >= 1 && data.paid <= 3
+        && data.progressMs is number && data.progressMs >= 0 && data.progressMs <= 3600000
+        && data.status in ['active', 'done', 'failed']
+        && data.claimed is bool
+        && data.startedAt is timestamp
+        && data.lastTickAt is timestamp
+        && (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp);
+    }
+
+    function isValidTrade(data) {
+      return data.keys().hasAll([
+          'from', 'to', 'fromName', 'toName', 'fromCountry', 'toCountry',
+          'participants', 'offerCash', 'offerGems', 'offerStk',
+          'reqCash', 'reqGems', 'reqStk', 'message', 'status', 'refunded', 'createdAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'from', 'to', 'fromName', 'toName', 'fromCountry', 'toCountry',
+          'participants', 'offerCash', 'offerGems', 'offerStk',
+          'reqCash', 'reqGems', 'reqStk', 'message', 'status', 'refunded', 'createdAt', 'expiresAt', 'resolvedAt'
+        ])
+        && isValidId(data.from)
+        && isValidId(data.to)
+        && data.from != data.to
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 16
+        && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 16
+        && data.fromCountry is string && data.fromCountry.size() <= 3
+        && data.toCountry is string && data.toCountry.size() <= 3
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] == data.from && data.participants[1] == data.to
+        && data.offerCash is number && data.offerCash >= 0 && data.offerCash <= 1000000000000
+        && data.offerGems is number && data.offerGems >= 0 && data.offerGems <= 1000000000
+        && data.offerStk is map && data.offerStk.size() <= 75
+        && data.reqCash is number && data.reqCash == 0
+        && data.reqGems is number && data.reqGems == 0
+        && data.reqStk is map && data.reqStk.size() == 0
+        && data.message is string && data.message.size() <= 140
+        && data.status in ['pending', 'accepted', 'rejected', 'cancelled', 'expired']
+        && data.refunded is bool
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp
+        && (!('resolvedAt' in data) || data.resolvedAt == null || data.resolvedAt is timestamp);
+    }
+
+    function isValidDailyLimit(data) {
+      return data.keys().hasAll(['uid', 'count'])
+        && data.keys().hasOnly(['uid', 'count'])
+        && isValidId(data.uid)
+        && data.count is number && data.count >= 1 && data.count <= 15;
+    }
+
+    function isValidDmMessage(data) {
+      return data.keys().hasAll(['from', 'text', 'createdAt'])
+        && data.keys().hasOnly([
+          'from', 'fromName', 'fromCc', 'fromAvatarUrl', 'to', 'text',
+          'clientMsgId', 'readBy', 'status', 'ms', 'createdAt'
+        ])
+        && isValidId(data.from)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 300
+        && data.text.matches('(?s).*\\S.*')
+        && (!('fromName' in data) || (data.fromName is string && data.fromName.size() <= 16))
+        && (!('fromCc' in data) || (data.fromCc is string && data.fromCc.size() <= 3))
+        && (!('fromAvatarUrl' in data) || isValidAvatarUrl(data.fromAvatarUrl))
+        && (!('to' in data) || isValidId(data.to))
+        && (!('clientMsgId' in data) || isValidId(data.clientMsgId))
+        && (!('readBy' in data) || (data.readBy is map && data.readBy.size() <= 4))
+        && (!('status' in data) || data.status in ['sent', 'delivered', 'read'])
+        && (!('ms' in data) || (data.ms is number && data.ms >= 0 && data.ms <= 10000000000000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'participants', 'status', 'createdMs', 'updatedMs'])
+        && data.keys().hasOnly([
+          'fromUid', 'toUid', 'fromName', 'fromCc', 'fromAvatarUrl',
+          'toName', 'toCc', 'toAvatarUrl', 'participants', 'status', 'createdMs', 'updatedMs'
+        ])
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromUid != data.toUid
+        && data.participants is list && data.participants.size() == 2
+        && data.status in ['pending', 'accepted', 'rejected', 'cancelled']
+        && data.createdMs is number && data.createdMs >= 0 && data.createdMs <= 10000000000000
+        && data.updatedMs is number && data.updatedMs >= 0 && data.updatedMs <= 10000000000000
+        && (!('fromName' in data) || (data.fromName is string && data.fromName.size() <= 16))
+        && (!('toName' in data) || (data.toName is string && data.toName.size() <= 16))
+        && (!('fromCc' in data) || (data.fromCc is string && data.fromCc.size() <= 3))
+        && (!('toCc' in data) || (data.toCc is string && data.toCc.size() <= 3))
+        && (!('fromAvatarUrl' in data) || isValidAvatarUrl(data.fromAvatarUrl))
+        && (!('toAvatarUrl' in data) || isValidAvatarUrl(data.toAvatarUrl));
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['pairId', 'users', 'createdMs'])
+        && data.keys().hasOnly(['pairId', 'users', 'profiles', 'createdMs', 'createdAt'])
+        && isValidId(data.pairId)
+        && data.users is list && data.users.size() == 2
+        && data.users[0] != data.users[1]
+        && (!('profiles' in data) || (data.profiles is map && data.profiles.size() <= 2))
+        && data.createdMs is number && data.createdMs >= 0 && data.createdMs <= 10000000000000
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidBuddyStreak(data) {
+      return data.keys().hasAll(['pairId', 'users', 'streakCount', 'lastCompletedDay', 'dayActivityDay', 'sentTodayByUser', 'updatedMs'])
+        && data.keys().hasOnly(['pairId', 'users', 'streakCount', 'lastCompletedDay', 'dayActivityDay', 'sentTodayByUser', 'updatedMs'])
+        && isValidId(data.pairId)
+        && data.users is list && data.users.size() == 2
+        && data.streakCount is number && data.streakCount >= 0 && data.streakCount <= 100000
+        && data.lastCompletedDay is string && data.lastCompletedDay.size() <= 16
+        && data.dayActivityDay is string && data.dayActivityDay.size() <= 16
+        && data.sentTodayByUser is map && data.sentTodayByUser.size() <= 4
+        && data.updatedMs is number && data.updatedMs >= 0 && data.updatedMs <= 10000000000000;
+    }
+
+    function isValidDmThread(data) {
+      return data.keys().hasAll(['pairId', 'users', 'lastMessage', 'lastSenderUid', 'lastMs', 'unreadBy'])
+        && data.keys().hasOnly(['pairId', 'users', 'lastMessage', 'lastSenderUid', 'lastSenderName', 'lastMs', 'unreadBy', 'updatedAt'])
+        && isValidId(data.pairId)
+        && data.users is list && data.users.size() == 2
+        && data.lastMessage is string && data.lastMessage.size() <= 140
+        && isValidId(data.lastSenderUid)
+        && (!('lastSenderName' in data) || (data.lastSenderName is string && data.lastSenderName.size() <= 16))
+        && data.lastMs is number && data.lastMs >= 0 && data.lastMs <= 10000000000000
+        && data.unreadBy is map && data.unreadBy.size() <= 4
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidPlayerReport(data) {
+      return data.keys().hasAll(['reportId', 'reporterUid', 'targetUid', 'reason', 'createdMs', 'createdAt'])
+        && data.keys().hasOnly(['reportId', 'reporterUid', 'targetUid', 'reason', 'details', 'createdMs', 'createdAt'])
+        && isValidId(data.reportId)
+        && isValidId(data.reporterUid)
+        && isValidId(data.targetUid)
+        && data.reporterUid != data.targetUid
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 48
+        && (!('details' in data) || (data.details is string && data.details.size() <= 280))
+        && data.createdMs is number && data.createdMs >= 0 && data.createdMs <= 10000000000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBuddyCoinClaim(data) {
+      return data.keys().hasAll(['uid', 'dayKey', 'pairId', 'amount', 'claimedAt'])
+        && data.keys().hasOnly(['uid', 'dayKey', 'pairId', 'amount', 'claimedAt'])
+        && isValidId(data.uid)
+        && data.dayKey is string && data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isValidId(data.pairId)
+        && data.amount == 1
+        && data.claimedAt is timestamp;
+    }
+
+    function isValidRewardClaim(data) {
+      return data.keys().hasAll(['kind', 'rewardId', 'gemsAdded', 'cashAdded', 'claimedAt'])
+        && data.keys().hasOnly([
+          'uid', 'claimId', 'kind', 'rewardId', 'periodKey',
+          'gemsAdded', 'cashAdded', 'buddyCoinsAdded',
+          'canonicalRewardKey', 'canonicalLockKeys', 'txId', 'source',
+          'eventId', 'category', 'rewardType', 'rewardQuantity',
+          'rewardSummary', 'cosmeticsGranted', 'crateGranted',
+          'subscriptionGranted', 'claimedAtMs', 'repeatable', 'claimedAt'
+        ])
+        && (!('uid' in data) || isValidId(data.uid))
+        && (!('claimId' in data) || isValidId(data.claimId))
+        && (!('periodKey' in data) || (data.periodKey is string && data.periodKey.size() >= 1 && data.periodKey.size() <= 48))
+        && data.kind in ['daily_slot', 'weekly_mission', 'achievement', 'milestone', 'daily_quest', 'challenge', 'sub_daily']
+        && data.rewardId is string && data.rewardId.size() >= 1 && data.rewardId.size() <= 96
+        && data.gemsAdded is number && data.gemsAdded >= 0 && data.gemsAdded <= 1000000
+        && data.cashAdded is number && data.cashAdded >= 0 && data.cashAdded <= 10000000000000
+        && (!('buddyCoinsAdded' in data) || (data.buddyCoinsAdded is number && data.buddyCoinsAdded >= 0 && data.buddyCoinsAdded <= 1000000))
+        && (!('canonicalRewardKey' in data) || (data.canonicalRewardKey is string && data.canonicalRewardKey.size() >= 1 && data.canonicalRewardKey.size() <= 160))
+        && (!('canonicalLockKeys' in data) || (data.canonicalLockKeys is list && data.canonicalLockKeys.size() <= 8))
+        && (!('txId' in data) || isValidId(data.txId))
+        && (!('source' in data) || data.source in ['rewards', 'events', 'ads', 'legacy_save'])
+        && (!('eventId' in data) || isValidId(data.eventId))
+        && (!('category' in data) || (data.category is string && data.category.size() >= 1 && data.category.size() <= 48))
+        && (!('rewardType' in data) || (data.rewardType is string && data.rewardType.size() >= 1 && data.rewardType.size() <= 64))
+        && (!('rewardQuantity' in data) || (data.rewardQuantity is number && data.rewardQuantity >= 0 && data.rewardQuantity <= 10000000000000))
+        && (!('rewardSummary' in data) || (data.rewardSummary is string && data.rewardSummary.size() >= 1 && data.rewardSummary.size() <= 180))
+        && (!('cosmeticsGranted' in data) || (data.cosmeticsGranted is list && data.cosmeticsGranted.size() <= 16))
+        && (!('crateGranted' in data) || (data.crateGranted is string && data.crateGranted.size() >= 1 && data.crateGranted.size() <= 64))
+        && (!('subscriptionGranted' in data) || (data.subscriptionGranted is string && data.subscriptionGranted.size() >= 1 && data.subscriptionGranted.size() <= 64))
+        && (!('claimedAtMs' in data) || (data.claimedAtMs is number && data.claimedAtMs >= 0 && data.claimedAtMs <= 10000000000000))
+        && (!('repeatable' in data) || data.repeatable is bool)
+        && data.claimedAt is timestamp;
+    }
+
+    function isValidCosmeticReceipt(data) {
+      return data.keys().hasAll(['itemId', 'diamondsPaid', 'coinsPaid', 'purchasedAt'])
+        && data.keys().hasOnly(['uid', 'itemId', 'diamondsPaid', 'coinsPaid', 'purchasedAt'])
+        && (!('uid' in data) || isValidId(data.uid))
+        && isValidId(data.itemId)
+        && data.diamondsPaid is number && data.diamondsPaid >= 0 && data.diamondsPaid <= 100000000
+        && data.coinsPaid is number && data.coinsPaid >= 0 && data.coinsPaid <= 10000000000000
+        && data.purchasedAt is timestamp;
+    }
+
+    function isValidEconomyReceipt(data) {
+      return data.keys().hasAll(['txId', 'uid', 'kind', 'targetId', 'cashDelta', 'gemsDelta', 'nextCash', 'nextGems', 'walletRev', 'createdAt'])
+        && data.keys().hasOnly(['txId', 'uid', 'kind', 'targetId', 'cashDelta', 'gemsDelta', 'nextCash', 'nextGems', 'walletRev', 'meta', 'createdAt'])
+        && isValidId(data.txId)
+        && isValidId(data.uid)
+        && data.kind in ['promote_rank', 'cosmetic_item', 'cosmetic_bundle', 'reward_claim', 'subscription', 'queue_subscription', 'booster', 'sticker_crate', 'sticker_unlock', 'ad_milestone', 'ad_reconcile', 'offline_claim', 'event_reward']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 96
+        && data.cashDelta is number && data.cashDelta >= -10000000000000 && data.cashDelta <= 10000000000000
+        && data.gemsDelta is number && data.gemsDelta >= -1000000000 && data.gemsDelta <= 1000000000
+        && data.nextCash is number && data.nextCash >= 0 && data.nextCash <= 10000000000000
+        && data.nextGems is number && data.nextGems >= 0 && data.nextGems <= 1000000000
+        && data.walletRev is number && data.walletRev >= 1 && data.walletRev <= 1000000000
+        && (!('meta' in data) || (data.meta is map && data.meta.size() <= 16))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPushDevice(data) {
+      return data.keys().hasAll([
+          'uid', 'deviceId', 'token', 'platform', 'browser',
+          'installMode', 'enabled', 'appVersion', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'deviceId', 'token', 'platform', 'browser',
+          'installMode', 'enabled', 'appVersion', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidId(data.deviceId)
+        && data.token is string && data.token.size() >= 20 && data.token.size() <= 4096
+        && data.platform in ['android', 'windows']
+        && data.browser is string && data.browser.matches('^[a-z0-9_\\-]{2,24}$')
+        && data.installMode in ['standalone', 'browser']
+        && data.enabled is bool
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isEventAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (
+          'email' in request.auth.token
+          && request.auth.token.email in ['syedmuhammad2027@gmail.com', 'itxmuhammad2022@gmail.com', 'geobrand2027@gmail.com']
+        )
+      );
+    }
+
+    function isValidEventConfig(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'status', 'published', 'noDailyLoginRewards',
+          'durationDays', 'startAtMs', 'endAtMs', 'weeklyPrizeBuddyCoins', 'updatedAtMs'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.status in ['draft', 'scheduled', 'active', 'paused', 'completed']
+        && data.published is bool
+        && data.noDailyLoginRewards == true
+        && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 90
+        && data.startAtMs is number && data.startAtMs >= 0 && data.startAtMs <= 10000000000000
+        && data.endAtMs is number && data.endAtMs > data.startAtMs && data.endAtMs <= 10000000000000
+        && data.weeklyPrizeBuddyCoins == 10
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 10000000000000;
+    }
+
+    function isValidEventParticipant(data) {
+      return data.keys().hasAll([
+          'uid', 'eventId', 'overallPoints', 'weeklyPointsByWeek', 'weeklyReachedAtByWeek',
+          'overallReachedAtMs', 'claimedMissions', 'claimedQuestSteps', 'claimedMilestones',
+          'claimedWeeklyWins', 'lastActiveAtMs', 'updatedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'eventId', 'overallPoints', 'weeklyPointsByWeek', 'weeklyReachedAtByWeek',
+          'overallReachedAtMs', 'claimedMissions', 'claimedQuestSteps', 'claimedMilestones',
+          'claimedWeeklyWins', 'crates', 'inventory', 'crateHistory',
+          'acceptedMissions', 'adaptiveTier', 'subscriptionRewardClaim',
+          'lastActiveAtMs', 'updatedAtMs'
+        ])
+        && isValidId(data.uid)
+        && isValidId(data.eventId)
+        && data.overallPoints is number && data.overallPoints >= 0 && data.overallPoints <= 200000
+        && data.weeklyPointsByWeek is map && data.weeklyPointsByWeek.size() <= 8
+        && data.weeklyReachedAtByWeek is map && data.weeklyReachedAtByWeek.size() <= 8
+        && data.overallReachedAtMs is number && data.overallReachedAtMs >= 0 && data.overallReachedAtMs <= 10000000000000
+        && data.claimedMissions is map && data.claimedMissions.size() <= 250
+        && data.claimedQuestSteps is map && data.claimedQuestSteps.size() <= 120
+        && data.claimedMilestones is map && data.claimedMilestones.size() <= 40
+        && data.claimedWeeklyWins is map && data.claimedWeeklyWins.size() <= 8
+        && (!('crates' in data) || (data.crates is map && data.crates.size() <= 16))
+        && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 32))
+        && (!('crateHistory' in data) || (data.crateHistory is list && data.crateHistory.size() <= 40))
+        && (!('acceptedMissions' in data) || (data.acceptedMissions is map && data.acceptedMissions.size() <= 64))
+        && (!('adaptiveTier' in data) || data.adaptiveTier in ['Beginner', 'Intermediate', 'Advanced', 'Expert', 'Elite', 'Trillion-tier'])
+        && (!('subscriptionRewardClaim' in data) || (data.subscriptionRewardClaim is map && data.subscriptionRewardClaim.size() <= 8))
+        && data.lastActiveAtMs is number && data.lastActiveAtMs >= 0 && data.lastActiveAtMs <= 10000000000000
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 10000000000000;
+    }
+
+    function isValidEventLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid', 'username', 'countryCode', 'countryName', 'rank', 'gdp',
+          'overallPoints', 'weeklyPoints', 'reachedWeeklyAtMs', 'reachedOverallAtMs',
+          'weekIndex', 'updatedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'countryCode', 'countryName', 'rank', 'gdp',
+          'cosFrame', 'cosNameFx', 'cosBadge', 'cosLbAnim',
+          'overallPoints', 'weeklyPoints', 'reachedWeeklyAtMs', 'reachedOverallAtMs',
+          'weekIndex', 'restrictedUntilMs', 'updatedAtMs'
+        ])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 24
+        && data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 3
+        && data.countryName is string && data.countryName.size() >= 1 && data.countryName.size() <= 64
+        && data.rank is number && data.rank >= 0 && data.rank <= 25
+        && data.gdp is number && data.gdp >= 0 && data.gdp <= 10000000000000
+        && (!('cosFrame' in data) || (data.cosFrame is string && data.cosFrame.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosNameFx' in data) || (data.cosNameFx is string && data.cosNameFx.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosBadge' in data) || (data.cosBadge is string && data.cosBadge.matches('^[a-z0-9_]{0,36}$')))
+        && (!('cosLbAnim' in data) || (data.cosLbAnim is string && data.cosLbAnim.matches('^[a-z0-9_]{0,36}$')))
+        && data.overallPoints is number && data.overallPoints >= 0 && data.overallPoints <= 200000
+        && data.weeklyPoints is number && data.weeklyPoints >= 0 && data.weeklyPoints <= 200000
+        && data.reachedWeeklyAtMs is number && data.reachedWeeklyAtMs >= 0 && data.reachedWeeklyAtMs <= 10000000000000
+        && data.reachedOverallAtMs is number && data.reachedOverallAtMs >= 0 && data.reachedOverallAtMs <= 10000000000000
+        && data.weekIndex is number && data.weekIndex >= 1 && data.weekIndex <= 4
+        && (!('restrictedUntilMs' in data) || (data.restrictedUntilMs is number && data.restrictedUntilMs >= 0 && data.restrictedUntilMs <= 10000000000000))
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 10000000000000;
+    }
+
+    function isValidEventWeeklyWinner(data) {
+      return data.keys().hasAll([
+          'eventId', 'weekIndex', 'weekLabel', 'winnerUid', 'winnerUsername',
+          'winnerCountryCode', 'winnerCountryName', 'winningPoints', 'reachedAtMs',
+          'prizeBuddyCoins', 'finalizedAtMs', 'tieBreakApplied'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'weekIndex', 'weekLabel', 'winnerUid', 'winnerUsername',
+          'winnerCountryCode', 'winnerCountryName', 'winningPoints', 'reachedAtMs',
+          'prizeBuddyCoins', 'finalizedAtMs', 'claimedAtMs', 'claimTxId',
+          'tieBreakApplied', 'runnerUpUid', 'runnerUpPoints',
+          'placements', 'distributionStatus', 'lastDistributionAtMs'
+        ])
+        && isValidId(data.eventId)
+        && data.weekIndex is number && data.weekIndex >= 1 && data.weekIndex <= 4
+        && data.weekLabel is string && data.weekLabel.size() >= 1 && data.weekLabel.size() <= 32
+        && isValidId(data.winnerUid)
+        && data.winnerUsername is string && data.winnerUsername.size() >= 1 && data.winnerUsername.size() <= 24
+        && data.winnerCountryCode is string && data.winnerCountryCode.size() >= 2 && data.winnerCountryCode.size() <= 3
+        && data.winnerCountryName is string && data.winnerCountryName.size() >= 1 && data.winnerCountryName.size() <= 64
+        && data.winningPoints is number && data.winningPoints >= 0 && data.winningPoints <= 200000
+        && data.reachedAtMs is number && data.reachedAtMs >= 0 && data.reachedAtMs <= 10000000000000
+        && data.prizeBuddyCoins == 10
+        && data.finalizedAtMs is number && data.finalizedAtMs >= 0 && data.finalizedAtMs <= 10000000000000
+        && (!('claimedAtMs' in data) || (data.claimedAtMs is number && data.claimedAtMs >= 0 && data.claimedAtMs <= 10000000000000))
+        && (!('claimTxId' in data) || isValidId(data.claimTxId))
+        && data.tieBreakApplied is bool
+        && (!('placements' in data) || (data.placements is list && data.placements.size() >= 1 && data.placements.size() <= 3))
+        && (!('distributionStatus' in data) || data.distributionStatus in ['completed', 'partial', 'pending'])
+        && (!('lastDistributionAtMs' in data) || (data.lastDistributionAtMs is number && data.lastDistributionAtMs >= 0 && data.lastDistributionAtMs <= 10000000000000));
+    }
+
+    function isValidEventPointLedgerEntry(data) {
+      return data.keys().hasAll([
+          'txId', 'eventId', 'uid', 'sourceType', 'sourceId', 'title',
+          'overallPointsDelta', 'weeklyPointsDelta', 'weekIndex',
+          'cashGranted', 'diamondsGranted', 'buddyCoinsGranted', 'createdAtMs'
+        ])
+        && data.keys().hasOnly([
+          'txId', 'eventId', 'uid', 'sourceType', 'sourceId', 'title',
+          'overallPointsDelta', 'weeklyPointsDelta', 'weekIndex',
+          'cashGranted', 'diamondsGranted', 'buddyCoinsGranted',
+          'subscriptionGranted', 'cosmeticsGranted', 'achievementGranted', 'createdAtMs'
+        ])
+        && isValidId(data.txId)
+        && isValidId(data.eventId)
+        && isValidId(data.uid)
+        && data.sourceType in ['mission', 'quest_step', 'milestone', 'weekly_winner', 'admin_adjustment', 'crate_open', 'sub_choice']
+        && data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.overallPointsDelta is number && data.overallPointsDelta >= 0 && data.overallPointsDelta <= 25000
+        && data.weeklyPointsDelta is number && data.weeklyPointsDelta >= 0 && data.weeklyPointsDelta <= 25000
+        && data.weekIndex is number && data.weekIndex >= 0 && data.weekIndex <= 4
+        && data.cashGranted is number && data.cashGranted >= 0 && data.cashGranted <= 5000000
+        && data.diamondsGranted is number && data.diamondsGranted >= 0 && data.diamondsGranted <= 1000
+        && data.buddyCoinsGranted is number && data.buddyCoinsGranted >= 0 && data.buddyCoinsGranted <= 10
+        && data.createdAtMs is number && data.createdAtMs >= 0 && data.createdAtMs <= 10000000000000;
+    }
+
+    function isValidEventAuditLogEntry(data) {
+      return data.keys().hasAll(['id', 'eventId', 'actorUid', 'action', 'summary', 'createdAtMs'])
+        && data.keys().hasOnly(['id', 'eventId', 'actorUid', 'actorEmail', 'action', 'summary', 'simulationStatus', 'createdAtMs'])
+        && isValidId(data.id)
+        && isValidId(data.eventId)
+        && isValidId(data.actorUid)
+        && (!('actorEmail' in data) || (data.actorEmail is string && data.actorEmail.size() <= 96))
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 48
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 280
+        && (!('simulationStatus' in data) || (data.simulationStatus is string && data.simulationStatus.size() <= 32))
+        && data.createdAtMs is number && data.createdAtMs >= 0 && data.createdAtMs <= 10000000000000;
+    }
+
+    function isValidEventSuspiciousEntry(data) {
+      return data.keys().hasAll(['id', 'eventId', 'uid', 'code', 'reason', 'createdAtMs', 'resolved'])
+        && data.keys().hasOnly(['id', 'eventId', 'uid', 'code', 'reason', 'detail', 'severity', 'createdAtMs', 'resolved'])
+        && isValidId(data.id)
+        && isValidId(data.eventId)
+        && isValidId(data.uid)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 240))
+        && (!('severity' in data) || data.severity in ['low', 'medium', 'high'])
+        && data.createdAtMs is number && data.createdAtMs >= 0 && data.createdAtMs <= 10000000000000
+        && data.resolved is bool;
+    }
+
+    function isBuddyCoinSameLastClaim() {
+      return (!('lastBuddyClaimDay' in existing()) && !('lastBuddyClaimDay' in incoming()))
+        || (
+          'lastBuddyClaimDay' in existing()
+          && 'lastBuddyClaimDay' in incoming()
+          && incoming().lastBuddyClaimDay == existing().lastBuddyClaimDay
+        );
+    }
+
+    function isBuddyCoinClientImmutable() {
+      return isBuddyCoinSameLastClaim()
+        && (
+          ('buddyCoins' in existing() && 'buddyCoins' in incoming() && incoming().buddyCoins == existing().buddyCoins)
+          || (!('buddyCoins' in existing()) && (!('buddyCoins' in incoming()) || incoming().buddyCoins == 0))
+        );
+    }
+
+    // ==================== COLLECTION RULES ====================
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn() && isValidId(usernameLower);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && usernameLower is string
+        && usernameLower.matches('^[a-z0-9_]{3,16}$')
+        && isValidUsernameDoc(incoming())
+        && incoming().uid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/players/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    match /players/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && request.query.limit <= 100;
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidPlayerProfile(incoming())
+        && (!('buddyCoins' in incoming()) || incoming().buddyCoins == 0)
+        && 'createdAt' in incoming()
+        && incoming().createdAt == request.time
+        && incoming().lastSeen == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower))
+        && existsAfter(/databases/$(database)/documents/players/$(uid)/private/wallet);
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && !incoming().diff(existing()).affectedKeys().hasAny(['buddyCoins'])
+        && (!('username' in existing()) || incoming().username == existing().username)
+        && (!('usernameLower' in existing()) || incoming().usernameLower == existing().usernameLower)
+        && (!('createdAt' in existing()) || ('createdAt' in incoming() && incoming().createdAt == existing().createdAt))
+        && (
+          (
+            affectedOnly(['avatarUrl'])
+            && 'avatarUrl' in incoming()
+            && isValidAvatarUrl(incoming().avatarUrl)
+          )
+          || (
+            affectedOnly(['avatarUrl', 'avatarVer'])
+            && (!('avatarUrl' in incoming()) || isValidAvatarUrl(incoming().avatarUrl))
+            && (!('avatarVer' in incoming()) || isValidAvatarVer(incoming().avatarVer))
+          )
+          || (
+            affectedOnly(['avatarVer'])
+            && 'avatarVer' in incoming()
+            && isValidAvatarVer(incoming().avatarVer)
+          )
+          || (
+            incoming().lastSeen == request.time
+            && (
+              affectedOnly(['lastSeen'])
+              || (
+                affectedOnly(['avatarUrl', 'lastSeen'])
+                && 'avatarUrl' in incoming()
+                && isValidAvatarUrl(incoming().avatarUrl)
+              )
+              || (
+                affectedOnly(['avatarUrl', 'avatarVer', 'lastSeen'])
+                && (!('avatarUrl' in incoming()) || isValidAvatarUrl(incoming().avatarUrl))
+                && (!('avatarVer' in incoming()) || isValidAvatarVer(incoming().avatarVer))
+              )
+              || (
+                affectedOnly(['gdp', 'cash', 'gems', 'level', 'rank', 'lastSeen', 'stats', 'subTier', 'subExp', 'cosFrame', 'cosNameFx', 'cosBadge', 'cosAnim', 'cosLbAnim', 'eqStk', 'avatarUrl', 'avatarVer'])
+                && isValidPlayerProfile(incoming())
+              )
+              || (
+                affectedOnly(['gdp', 'cash', 'gems', 'level', 'rank', 'lastSeen', 'stats', 'subTier', 'subExp', 'cosFrame', 'cosNameFx', 'cosBadge', 'cosAnim', 'cosLbAnim', 'eqStk', 'avatarUrl', 'avatarVer', 'natDev', 'pop', 'techCount', 'megaCount', 'tradeScore', 'stability'])
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['gdp']) || (incoming().gdp is number && incoming().gdp >= 0 && incoming().gdp <= 10000000000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cash']) || (incoming().cash is number && incoming().cash >= 0 && incoming().cash <= 10000000000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['gems']) || (incoming().gems is number && incoming().gems >= 0 && incoming().gems <= 1000000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['level']) || (incoming().level is number && incoming().level >= 1 && incoming().level <= 10000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['rank']) || (incoming().rank is number && incoming().rank >= 0 && incoming().rank <= 25))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['subTier']) || incoming().subTier in ['', 'daily', 'weekly', 'monthly'])
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['subExp']) || (incoming().subExp is number && incoming().subExp >= 0 && incoming().subExp <= 10000000000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cosFrame']) || (incoming().cosFrame is string && incoming().cosFrame.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cosNameFx']) || (incoming().cosNameFx is string && incoming().cosNameFx.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cosBadge']) || (incoming().cosBadge is string && incoming().cosBadge.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cosAnim']) || (incoming().cosAnim is string && incoming().cosAnim.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['cosLbAnim']) || (incoming().cosLbAnim is string && incoming().cosLbAnim.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['eqStk']) || (incoming().eqStk is string && incoming().eqStk.matches('^[a-z0-9_]{0,36}$')))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['avatarUrl']) || isValidAvatarUrl(incoming().avatarUrl))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['avatarVer']) || isValidAvatarVer(incoming().avatarVer))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['natDev']) || (incoming().natDev is number && incoming().natDev >= 0 && incoming().natDev <= 1000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['pop']) || (incoming().pop is number && incoming().pop >= 0 && incoming().pop <= 1000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['techCount']) || (incoming().techCount is number && incoming().techCount >= 0 && incoming().techCount <= 1000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['megaCount']) || (incoming().megaCount is number && incoming().megaCount >= 0 && incoming().megaCount <= 1000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['tradeScore']) || (incoming().tradeScore is number && incoming().tradeScore >= 0 && incoming().tradeScore <= 100000000000000))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['stability']) || (incoming().stability is number && incoming().stability >= 0 && incoming().stability <= 100))
+                && (!incoming().diff(existing()).affectedKeys().hasAny(['stats']) || isValidPlayerStats(incoming().stats))
+              )
+            )
+          )
+        );
+      allow delete: if false;
+
+      match /private/wallet {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list: if false;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidWallet(incoming())
+          && !('lastBuddyClaimDay' in incoming())
+          && (
+            !('buddyCoins' in incoming())
+            || incoming().buddyCoins == 0
+            || (
+              exists(/databases/$(database)/documents/saves/$(uid))
+              && 'save' in get(/databases/$(database)/documents/saves/$(uid)).data
+              && 'buddyCoins' in get(/databases/$(database)/documents/saves/$(uid)).data.save
+              && get(/databases/$(database)/documents/saves/$(uid)).data.save.buddyCoins == incoming().buddyCoins
+            )
+          )
+          && incoming().t == request.time
+          && incoming().rev >= 1;
+        allow update: if isOwner(uid)
+          && isValidId(uid)
+          && isValidWallet(incoming())
+          && isBuddyCoinClientImmutable()
+          && incoming().t == request.time
+          && (!('rev' in existing()) || !(existing().rev is number) || incoming().rev >= existing().rev);
+        allow delete: if false;
+      }
+
+      match /private/session {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list: if false;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidSession(incoming())
+          && incoming().t == request.time;
+        allow update: if isOwner(uid)
+          && isValidId(uid)
+          && isValidSession(incoming())
+          && incoming().t == request.time
+          && (affectedOnly(['sid', 't']) || !existing().keys().hasOnly(['sid', 't']));
+        allow delete: if false;
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(notificationId);
+        allow list: if isOwner(uid);
+        allow create: if isSignedIn()
+          && isValidId(uid)
+          && isValidId(notificationId)
+          && uid != request.auth.uid
+          && isValidNotification(incoming())
+          && incoming().from == request.auth.uid
+          && incoming().read == false
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/players/$(request.auth.uid))
+          && (
+            (
+              incoming().type in ['dm', 'friend_request', 'friend_accepted', 'streak_maintained', 'streak_at_risk', 'buddy_coin_reward']
+              && 'fromName' in incoming()
+              && incoming().fromName == get(/databases/$(database)/documents/players/$(request.auth.uid)).data.username
+            ) || (
+              incoming().type in ['new_offer', 'accepted', 'rejected', 'cancelled', 'expired']
+              && 'tradeId' in incoming()
+              && incoming().tradeId is string
+              && isValidId(incoming().tradeId)
+              && existsAfter(/databases/$(database)/documents/trades/$(incoming().tradeId))
+              && request.auth.uid in getAfter(/databases/$(database)/documents/trades/$(incoming().tradeId)).data.participants
+              && uid in getAfter(/databases/$(database)/documents/trades/$(incoming().tradeId)).data.participants
+            )
+          )
+          && exists(/databases/$(database)/documents/players/$(uid));
+        allow update: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(notificationId)
+          && isValidNotification(incoming())
+          && affectedOnly(['read'])
+          && existing().read is bool
+          && incoming().read == true;
+        allow delete: if isOwner(uid) && isValidId(uid) && isValidId(notificationId);
+      }
+
+      match /projects/{projectId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(projectId);
+        allow list: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(projectId)
+          && isValidProject(incoming())
+          && incoming().uid == uid
+          && incoming().paid == 1
+          && incoming().progressMs == 0
+          && incoming().status == 'active'
+          && incoming().claimed == false
+          && incoming().startedAt == request.time
+          && incoming().lastTickAt == request.time;
+        allow update: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(projectId)
+          && isValidProject(incoming())
+          && incoming().uid == existing().uid
+          && incoming().type == existing().type
+          && incoming().startedAt == existing().startedAt
+          && (
+            (existing().status == 'active' && affectedOnly(['progressMs', 'lastTickAt']) && incoming().progressMs >= existing().progressMs && incoming().progressMs - existing().progressMs <= 300000 && incoming().lastTickAt == request.time) ||
+            (existing().status == 'active' && affectedOnly(['paid']) && incoming().paid == existing().paid + 1 && incoming().paid <= 3) ||
+            (existing().status == 'active' && affectedOnly(['status', 'resolvedAt']) && incoming().status in ['done', 'failed'] && (incoming().status == 'failed' || (existing().paid == 3 && request.time >= existing().startedAt + duration.value(30, 's'))) && incoming().resolvedAt == request.time) ||
+            (existing().status == 'active' && affectedOnly(['progressMs', 'lastTickAt', 'status', 'resolvedAt']) && incoming().progressMs >= existing().progressMs && incoming().status in ['done', 'failed'] && (incoming().status == 'failed' || (existing().paid == 3 && request.time >= existing().startedAt + duration.value(30, 's'))) && incoming().lastTickAt == request.time && incoming().resolvedAt == request.time) ||
+            (existing().status in ['done', 'failed'] && existing().claimed == false && affectedOnly(['claimed']) && incoming().claimed == true)
+          );
+        allow delete: if false;
+      }
+
+      // Legacy unused subcollection (0 active code refs) — locked without deleting historical docs
+      match /provinceTxs/{txId} {
+        allow read, write: if false;
+      }
+
+      match /rewardClaims/{claimId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(claimId);
+        allow list: if isOwner(uid) && request.query.limit <= 50;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(claimId)
+          && isValidRewardClaim(incoming())
+          && (!('uid' in incoming()) || incoming().uid == uid)
+          && (!('claimId' in incoming()) || incoming().claimId == claimId)
+          && incoming().claimedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /cosmeticReceipts/{itemId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(itemId);
+        allow list: if isOwner(uid) && request.query.limit <= 50;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(itemId)
+          && isValidCosmeticReceipt(incoming())
+          && (!('uid' in incoming()) || incoming().uid == uid)
+          && incoming().itemId == itemId
+          && incoming().purchasedAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /economyReceipts/{txId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(txId);
+        allow list: if isOwner(uid) && request.query.limit <= 50;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(txId)
+          && isValidEconomyReceipt(incoming())
+          && incoming().uid == uid
+          && incoming().txId == txId
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /blocked/{targetUid} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(targetUid);
+        allow list: if isOwner(uid) && request.query.limit <= 100;
+        allow create, update: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(targetUid)
+          && uid != targetUid
+          && incoming().keys().hasAll(['uid', 'targetUid', 'createdMs', 'createdAt'])
+          && incoming().keys().hasOnly(['uid', 'targetUid', 'createdMs', 'createdAt'])
+          && incoming().uid == uid
+          && incoming().targetUid == targetUid
+          && incoming().createdAt == request.time;
+        allow delete: if isOwner(uid) && isValidId(uid) && isValidId(targetUid);
+      }
+
+      match /buddyCoinClaims/{dayKey} {
+        allow get: if isOwner(uid) && isValidId(uid) && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        allow list: if isOwner(uid) && request.query.limit <= 60;
+        allow write: if false;
+      }
+
+      match /buddyCoinTxs/{txId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(txId);
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 50;
+        allow write: if false;
+      }
+
+      match /private/adProgress {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list, write: if false;
+      }
+
+      match /private/aiAdRestriction {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list, write: if false;
+      }
+
+      match /private/aiAdAbuse {
+        allow read, write: if false;
+      }
+
+      match /adDaily/{dayKey} {
+        allow get: if isOwner(uid) && isValidId(uid) && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 30;
+        allow write: if false;
+      }
+
+      match /adClaims/{milestoneId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(milestoneId);
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 20;
+        allow write: if false;
+      }
+
+      // Legacy unused ad session/event logs (0 active code refs)
+      match /adSessions/{sessionId} {
+        allow read, write: if false;
+      }
+
+      match /adEvents/{eventId} {
+        allow read, write: if false;
+      }
+
+      match /aiAdDaily/{dayKey} {
+        allow get: if isOwner(uid) && isValidId(uid) && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 30;
+        allow write: if false;
+      }
+
+      match /aiAdSessions/{sessionId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(sessionId);
+        allow list, write: if false;
+      }
+
+      match /aiAdCompletions/{sessionId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(sessionId);
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 100;
+        allow write: if false;
+      }
+
+      match /aiAdAppeals/{appealId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(appealId);
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 20;
+        allow write: if false;
+      }
+
+      match /private/economyRestriction {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list, write: if false;
+      }
+
+      match /private/economySession {
+        allow get: if isOwner(uid) && isValidId(uid);
+        allow list, write: if false;
+      }
+
+      match /private/economyAbuse {
+        allow read, write: if false;
+      }
+
+      match /economyViolations/{violationId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(violationId);
+        allow list: if isOwner(uid) && request.query.limit <= 30;
+        allow write: if false;
+      }
+    }
+
+    match /avatars/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidAvatarDoc(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(uid);
+    }
+
+    match /saves/{uid} {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && isValidSave(incoming())
+        && isSaveBuddyCoinsClientLocked(uid, true);
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidSave(incoming())
+        && isSaveBuddyCoinsClientLocked(uid, false);
+      allow delete: if false;
+    }
+
+    match /trades/{tradeId} {
+      allow get: if isSignedIn() && isValidId(tradeId) && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && incoming().from == request.auth.uid
+        && incoming().to != request.auth.uid
+        && incoming().participants == [incoming().from, incoming().to]
+        && (incoming().offerCash > 0 || incoming().offerGems > 0 || incoming().offerStk.size() > 0)
+        && incoming().status == 'pending'
+        && incoming().refunded == false
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(10, 'm')
+        && exists(/databases/$(database)/documents/players/$(incoming().to));
+      allow update: if isSignedIn()
+        && isValidId(tradeId)
+        && isValidTrade(incoming())
+        && incoming().from == existing().from
+        && incoming().to == existing().to
+        && incoming().participants == existing().participants
+        && incoming().offerCash == existing().offerCash
+        && incoming().offerGems == existing().offerGems
+        && incoming().offerStk == existing().offerStk
+        && incoming().reqCash == existing().reqCash
+        && incoming().reqGems == existing().reqGems
+        && incoming().reqStk == existing().reqStk
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && (
+          (existing().status == 'pending' && request.auth.uid == existing().to && affectedOnly(['status', 'resolvedAt']) && incoming().status in ['accepted', 'rejected'] && (incoming().status == 'rejected' || request.time < existing().expiresAt) && incoming().resolvedAt == request.time) ||
+          (existing().status == 'pending' && request.auth.uid == existing().from && affectedOnly(['status', 'resolvedAt', 'refunded']) && (incoming().status == 'cancelled' || (incoming().status == 'expired' && request.time >= existing().expiresAt)) && incoming().refunded == true && incoming().resolvedAt == request.time) ||
+          (existing().status in ['rejected', 'expired'] && existing().refunded == false && request.auth.uid == existing().from && affectedOnly(['refunded']) && incoming().refunded == true)
+        );
+      allow delete: if false;
+    }
+
+    match /dailyLimits/{limitId} {
+      allow get: if isSignedIn()
+        && isValidId(limitId)
+        && limitId.matches('^' + request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(limitId)
+        && isCurrentDailyLimitId(limitId)
+        && isValidDailyLimit(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().count == 1;
+      allow update: if isSignedIn()
+        && isValidId(limitId)
+        && isCurrentDailyLimitId(limitId)
+        && isValidDailyLimit(incoming())
+        && incoming().uid == existing().uid
+        && affectedOnly(['count', 'uid'])
+        && incoming().count == existing().count + 1
+        && incoming().count <= 15;
+      allow delete: if false;
+    }
+
+    match /friendRequests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && request.auth.uid in existing().participants;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants && request.query.limit <= 100;
+      allow create: if isSignedIn()
+        && isValidId(reqId)
+        && isValidFriendRequest(incoming())
+        && request.auth.uid in incoming().participants
+        && incoming().fromUid == request.auth.uid
+        && incoming().toUid in incoming().participants
+        && incoming().status == 'pending'
+        && !exists(/databases/$(database)/documents/players/$(request.auth.uid)/blocked/$(incoming().toUid))
+        && !exists(/databases/$(database)/documents/players/$(incoming().toUid)/blocked/$(request.auth.uid));
+      allow update: if isSignedIn()
+        && isValidId(reqId)
+        && isValidFriendRequest(incoming())
+        && request.auth.uid in existing().participants
+        && request.auth.uid in incoming().participants
+        && incoming().participants == existing().participants
+        && incoming().createdMs == existing().createdMs
+        && (
+          (
+            incoming().fromUid == existing().fromUid
+            && incoming().toUid == existing().toUid
+            && (
+              (
+                existing().status == 'pending' && request.auth.uid == existing().toUid
+                && affectedOnly(['status', 'updatedMs'])
+                && (
+                  incoming().status == 'rejected'
+                  || (
+                    incoming().status == 'accepted'
+                    && !exists(/databases/$(database)/documents/players/$(request.auth.uid)/blocked/$(existing().fromUid))
+                    && !exists(/databases/$(database)/documents/players/$(existing().fromUid)/blocked/$(request.auth.uid))
+                  )
+                )
+              )
+              || (
+                existing().status == 'pending'
+                && request.auth.uid == existing().fromUid
+                && affectedOnly(['status', 'updatedMs'])
+                && incoming().status == 'cancelled'
+              )
+              || (
+                (
+                  existing().status in ['rejected', 'cancelled']
+                  || (
+                    existing().status == 'accepted'
+                    && (
+                      (
+                        existing().fromUid < existing().toUid
+                        && !exists(/databases/$(database)/documents/friendships/$(existing().fromUid + '_' + existing().toUid))
+                      )
+                      || (
+                        existing().toUid < existing().fromUid
+                        && !exists(/databases/$(database)/documents/friendships/$(existing().toUid + '_' + existing().fromUid))
+                      )
+                    )
+                  )
+                )
+                && request.auth.uid == existing().fromUid
+                && incoming().status == 'pending'
+                && !exists(/databases/$(database)/documents/players/$(request.auth.uid)/blocked/$(existing().toUid))
+                && !exists(/databases/$(database)/documents/players/$(existing().toUid)/blocked/$(request.auth.uid))
+              )
+            )
+          )
+          || (
+            (
+              existing().status in ['rejected', 'cancelled']
+              || (
+                existing().status == 'accepted'
+                && (
+                  (
+                    incoming().fromUid < incoming().toUid
+                    && !exists(/databases/$(database)/documents/friendships/$(incoming().fromUid + '_' + incoming().toUid))
+                  )
+                  || (
+                    incoming().toUid < incoming().fromUid
+                    && !exists(/databases/$(database)/documents/friendships/$(incoming().toUid + '_' + incoming().fromUid))
+                  )
+                )
+              )
+            )
+            && incoming().fromUid == request.auth.uid
+            && incoming().toUid in existing().participants
+            && incoming().toUid != request.auth.uid
+            && incoming().status == 'pending'
+            && !exists(/databases/$(database)/documents/players/$(request.auth.uid)/blocked/$(incoming().toUid))
+            && !exists(/databases/$(database)/documents/players/$(incoming().toUid)/blocked/$(request.auth.uid))
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /friendships/{pairId} {
+      allow get: if isDmMember(pairId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.users && request.query.limit <= 100;
+      allow create, update: if isDmMember(pairId)
+        && isValidFriendship(incoming())
+        && incoming().pairId == pairId
+        && request.auth.uid in incoming().users
+        && incoming().users[0] < incoming().users[1]
+        && pairId == incoming().users[0] + '_' + incoming().users[1]
+        && !exists(/databases/$(database)/documents/players/$(incoming().users[0])/blocked/$(incoming().users[1]))
+        && !exists(/databases/$(database)/documents/players/$(incoming().users[1])/blocked/$(incoming().users[0]));
+      allow delete: if isDmMember(pairId);
+    }
+
+    match /buddyStreaks/{pairId} {
+      function isFriendAcceptInit() {
+        return resource == null
+          && !exists(/databases/$(database)/documents/friendships/$(pairId))
+          && existsAfter(/databases/$(database)/documents/friendships/$(pairId))
+          && incoming().streakCount == 0
+          && incoming().lastCompletedDay == ''
+          && isCurrentKarachiDay(incoming().dayActivityDay)
+          && incoming().sentTodayByUser.size() == 0;
+      }
+
+      function isDmActivityStreakUpdate() {
+        return exists(/databases/$(database)/documents/friendships/$(pairId))
+          && isCurrentKarachiDay(incoming().dayActivityDay)
+          && existsAfter(/databases/$(database)/documents/dmThreads/$(pairId))
+          && getAfter(/databases/$(database)/documents/dmThreads/$(pairId)).data.lastSenderUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/dmThreads/$(pairId)).data.updatedAt == request.time
+          && request.auth.uid in incoming().sentTodayByUser
+          && incoming().sentTodayByUser[request.auth.uid] == true
+          && incoming().sentTodayByUser.keys().hasOnly(incoming().users)
+          && (
+            (
+              resource != null
+              && existing().dayActivityDay == incoming().dayActivityDay
+              && (
+                (
+                  incoming().users[0] == request.auth.uid
+                  && incoming().users[1] in existing().sentTodayByUser
+                  && existing().sentTodayByUser[incoming().users[1]] == true
+                  && (
+                    (
+                      existing().lastCompletedDay == incoming().dayActivityDay
+                      && incoming().lastCompletedDay == existing().lastCompletedDay
+                      && incoming().streakCount == existing().streakCount
+                    )
+                    || (
+                      existing().lastCompletedDay != incoming().dayActivityDay
+                      && incoming().lastCompletedDay == incoming().dayActivityDay
+                      && incoming().streakCount >= 1
+                      && incoming().streakCount <= existing().streakCount + 1
+                    )
+                  )
+                )
+                || (
+                  incoming().users[1] == request.auth.uid
+                  && incoming().users[0] in existing().sentTodayByUser
+                  && existing().sentTodayByUser[incoming().users[0]] == true
+                  && (
+                    (
+                      existing().lastCompletedDay == incoming().dayActivityDay
+                      && incoming().lastCompletedDay == existing().lastCompletedDay
+                      && incoming().streakCount == existing().streakCount
+                    )
+                    || (
+                      existing().lastCompletedDay != incoming().dayActivityDay
+                      && incoming().lastCompletedDay == incoming().dayActivityDay
+                      && incoming().streakCount >= 1
+                      && incoming().streakCount <= existing().streakCount + 1
+                    )
+                  )
+                )
+                || (
+                  incoming().sentTodayByUser.size() == 1
+                  && incoming().lastCompletedDay == existing().lastCompletedDay
+                  && incoming().streakCount == existing().streakCount
+                )
+              )
+            )
+            || (
+              resource == null
+              && incoming().sentTodayByUser.size() == 1
+              && incoming().lastCompletedDay == ''
+              && incoming().streakCount == 0
+            )
+            || (
+              resource != null
+              && existing().dayActivityDay != incoming().dayActivityDay
+              && incoming().sentTodayByUser.size() == 1
+              && incoming().lastCompletedDay == existing().lastCompletedDay
+              && incoming().streakCount == existing().streakCount
+            )
+          );
+      }
+
+      allow get: if isDmMember(pairId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.users && request.query.limit <= 100;
+      allow create, update: if isDmMember(pairId)
+        && isValidBuddyStreak(incoming())
+        && incoming().pairId == pairId
+        && incoming().users.size() == 2
+        && incoming().users[0] < incoming().users[1]
+        && pairId == incoming().users[0] + '_' + incoming().users[1]
+        && request.auth.uid in incoming().users
+        && (isFriendAcceptInit() || isDmActivityStreakUpdate());
+      allow delete: if false;
+    }
+
+    match /dmThreads/{pairId} {
+      allow get: if isDmMember(pairId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.users && request.query.limit <= 100;
+      allow create, update: if isDmMember(pairId)
+        && isValidDmThread(incoming())
+        && incoming().pairId == pairId
+        && request.auth.uid in incoming().users
+        && exists(/databases/$(database)/documents/friendships/$(pairId));
+      allow delete: if false;
+    }
+
+    match /playerReports/{reportId} {
+      allow read, update, delete: if false;
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && isValidPlayerReport(incoming())
+        && incoming().reportId == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().createdAt == request.time;
+    }
+
+    match /dms/{pairId}/messages/{messageId} {
+      allow get: if isDmMember(pairId) && isValidId(messageId);
+      allow list: if isDmMember(pairId) && request.query.limit <= 60;
+      allow create: if isDmMember(pairId)
+        && isValidId(messageId)
+        && isValidDmMessage(incoming())
+        && incoming().from == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/friendships/$(pairId))
+        && (
+          !('to' in incoming())
+          || (
+            !exists(/databases/$(database)/documents/players/$(request.auth.uid)/blocked/$(incoming().to))
+            && !exists(/databases/$(database)/documents/players/$(incoming().to)/blocked/$(request.auth.uid))
+          )
+        );
+      allow update: if isDmMember(pairId)
+        && isValidId(messageId)
+        && isValidDmMessage(incoming())
+        && request.auth.uid != existing().from
+        && incoming().from == existing().from
+        && incoming().text == existing().text
+        && incoming().createdAt == existing().createdAt
+        && affectedOnly(['readBy', 'status'])
+        && incoming().status == 'read'
+        && 'readBy' in incoming()
+        && request.auth.uid in incoming().readBy
+        && incoming().readBy[request.auth.uid] == true;
+      allow delete: if false;
+    }
+
+    // Legacy unused collection (0 active code refs) — locked without deleting historical docs
+    match /provinceLeaderboard/{entryId} {
+      allow read, write: if false;
+    }
+
+    match /pushDevices/{deviceId} {
+      allow get: if isSignedIn()
+        && isValidId(deviceId)
+        && (
+          (resource == null && deviceId.matches('^dev_' + request.auth.uid + '_[A-Za-z0-9_\\-]+$'))
+          || (resource != null && existing().uid == request.auth.uid)
+        );
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(deviceId)
+        && isValidPushDevice(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().deviceId == deviceId
+        && deviceId.matches('^dev_' + request.auth.uid + '_[A-Za-z0-9_\\-]+$')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(deviceId)
+        && existing().uid == request.auth.uid
+        && isValidPushDevice(incoming())
+        && incoming().uid == existing().uid
+        && incoming().deviceId == existing().deviceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && affectedOnly(['token', 'platform', 'browser', 'installMode', 'enabled', 'appVersion', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(deviceId)
+        && existing().uid == request.auth.uid;
+    }
+
+    match /aiAdVideos/{videoId} {
+      allow get: if isSignedIn()
+        && isValidId(videoId)
+        && resource.data.published == true
+        && resource.data.validationStatus == 'validated';
+      allow list: if isSignedIn()
+        && request.query.limit <= 50
+        && resource.data.published == true
+        && resource.data.validationStatus == 'validated';
+      allow write: if false;
+    }
+
+    match /aiAdGlobalDaily/{dayKey} {
+      allow get: if isSignedIn() && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      allow list, write: if false;
+    }
+
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    match /appMeta/{docId} {
+      allow read, write: if false;
+    }
+
+    match /buddyCoinFlags/{flagId} {
+      allow read, write: if false;
+    }
+
+    match /events/{eventId} {
+      allow get: if isSignedIn()
+        && isValidId(eventId)
+        && (resource.data.published == true || isEventAdmin());
+      allow list: if isSignedIn()
+        && request.query.limit <= 30
+        && (resource.data.published == true || isEventAdmin());
+      allow create, update: if isEventAdmin()
+        && isValidId(eventId)
+        && isValidEventConfig(incoming())
+        && incoming().id == eventId;
+      allow delete: if false;
+
+      match /participants/{uid} {
+        allow get: if (isOwner(uid) || isEventAdmin()) && isValidId(uid);
+        allow list: if isEventAdmin() && request.query.limit <= 100;
+        allow create: if (isOwner(uid) || isEventAdmin())
+          && isValidId(uid)
+          && isValidEventParticipant(incoming())
+          && incoming().uid == uid
+          && incoming().eventId == eventId;
+        allow update: if (isOwner(uid) || isEventAdmin())
+          && isValidId(uid)
+          && isValidEventParticipant(incoming())
+          && incoming().uid == uid
+          && incoming().eventId == eventId
+          && (
+            isEventAdmin()
+            || (
+              incoming().overallPoints >= existing().overallPoints
+              && incoming().overallPoints <= existing().overallPoints + 5000
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /leaderboard/{uid} {
+        allow get: if isSignedIn() && isValidId(uid);
+        allow list: if isSignedIn() && request.query.limit <= 100;
+        allow create, update: if (isOwner(uid) || isEventAdmin())
+          && isValidId(uid)
+          && isValidEventLeaderboardEntry(incoming())
+          && incoming().uid == uid
+          && (isEventAdmin() || incoming().overallPoints > 0);
+        allow delete: if false;
+      }
+
+      match /weeks/{weekId}/leaderboard/{uid} {
+        allow get: if isSignedIn()
+          && isValidId(uid)
+          && weekId in ['week_1', 'week_2', 'week_3', 'week_4'];
+        allow list: if isSignedIn()
+          && weekId in ['week_1', 'week_2', 'week_3', 'week_4']
+          && request.query.limit <= 100;
+        allow create: if (isOwner(uid) || isEventAdmin())
+          && isValidId(uid)
+          && weekId in ['week_1', 'week_2', 'week_3', 'week_4']
+          && isValidEventLeaderboardEntry(incoming())
+          && incoming().uid == uid
+          && incoming().weeklyPoints > 0
+          && weekId == ('week_' + string(incoming().weekIndex))
+          && (
+            isEventAdmin()
+            || (
+              existsAfter(/databases/$(database)/documents/events/$(eventId)/participants/$(uid))
+              && getAfter(/databases/$(database)/documents/events/$(eventId)/participants/$(uid)).data.weeklyPointsByWeek[string(incoming().weekIndex)] == incoming().weeklyPoints
+            )
+          );
+        allow update: if (isOwner(uid) || isEventAdmin())
+          && isValidId(uid)
+          && weekId in ['week_1', 'week_2', 'week_3', 'week_4']
+          && isValidEventLeaderboardEntry(incoming())
+          && incoming().uid == uid
+          && incoming().weeklyPoints > 0
+          && incoming().weekIndex == existing().weekIndex
+          && incoming().weeklyPoints >= existing().weeklyPoints
+          && weekId == ('week_' + string(incoming().weekIndex))
+          && (
+            isEventAdmin()
+            || (
+              incoming().weeklyPoints <= existing().weeklyPoints + 2000
+              && existsAfter(/databases/$(database)/documents/events/$(eventId)/participants/$(uid))
+              && getAfter(/databases/$(database)/documents/events/$(eventId)/participants/$(uid)).data.weeklyPointsByWeek[string(incoming().weekIndex)] == incoming().weeklyPoints
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /weeklyWinners/{weekId} {
+        allow get: if isSignedIn() && weekId in ['week_1', 'week_2', 'week_3', 'week_4'];
+        allow list: if isSignedIn() && request.query.limit <= 10;
+        allow create: if isEventAdmin()
+          && weekId in ['week_1', 'week_2', 'week_3', 'week_4']
+          && isValidEventWeeklyWinner(incoming())
+          && incoming().eventId == eventId;
+        allow update: if weekId in ['week_1', 'week_2', 'week_3', 'week_4']
+          && isValidEventWeeklyWinner(incoming())
+          && incoming().eventId == eventId
+          && (
+            isEventAdmin()
+            || (
+              isSignedIn()
+              && incoming().weekIndex == existing().weekIndex
+              && incoming().weekLabel == existing().weekLabel
+              && incoming().winnerUid == existing().winnerUid
+              && incoming().winningPoints == existing().winningPoints
+              && incoming().prizeBuddyCoins == existing().prizeBuddyCoins
+              && incoming().finalizedAtMs == existing().finalizedAtMs
+              && incoming().tieBreakApplied == existing().tieBreakApplied
+              && affectedOnly(['claimedAtMs', 'claimTxId', 'placements', 'distributionStatus', 'lastDistributionAtMs'])
+              && (
+                (existing().winnerUid == request.auth.uid && !('claimedAtMs' in existing()))
+                || (
+                  'placements' in existing()
+                  && existing().placements is list
+                  && (
+                    (existing().placements.size() >= 1 && existing().placements[0].uid == request.auth.uid)
+                    || (existing().placements.size() >= 2 && existing().placements[1].uid == request.auth.uid)
+                    || (existing().placements.size() >= 3 && existing().placements[2].uid == request.auth.uid)
+                  )
+                )
+              )
+            )
+          );
+        allow delete: if false;
+      }
+
+      match /pointLedger/{txId} {
+        allow get: if isSignedIn()
+          && isValidId(txId)
+          && (resource == null || resource.data.uid == request.auth.uid || isEventAdmin());
+        allow list: if isSignedIn()
+          && request.query.limit <= 100
+          && (resource.data.uid == request.auth.uid || isEventAdmin());
+        allow create: if isSignedIn()
+          && isValidId(txId)
+          && isValidEventPointLedgerEntry(incoming())
+          && incoming().txId == txId
+          && incoming().eventId == eventId
+          && (incoming().uid == request.auth.uid || isEventAdmin());
+        allow update, delete: if false;
+      }
+
+      match /auditLog/{logId} {
+        allow get: if isEventAdmin() && isValidId(logId);
+        allow list: if isEventAdmin() && request.query.limit <= 100;
+        allow create: if isEventAdmin()
+          && isValidId(logId)
+          && isValidEventAuditLogEntry(incoming())
+          && incoming().id == logId
+          && incoming().eventId == eventId;
+        allow update, delete: if false;
+      }
+
+      match /suspicious/{entryId} {
+        allow get: if isEventAdmin() && isValidId(entryId);
+        allow list: if isEventAdmin() && request.query.limit <= 100;
+        allow create: if (
+            isEventAdmin()
+            || (isSignedIn() && incoming().uid == request.auth.uid)
+          )
+          && isValidId(entryId)
+          && isValidEventSuspiciousEntry(incoming())
+          && incoming().id == entryId
+          && incoming().eventId == eventId;
+        allow update: if isEventAdmin()
+          && isValidId(entryId)
+          && isValidEventSuspiciousEntry(incoming())
+          && incoming().id == existing().id
+          && incoming().eventId == existing().eventId
+          && incoming().uid == existing().uid;
+        allow delete: if false;
+      }
+    }
+
+    function isEmpireAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          || isEventAdmin()
+        );
+    }
+
+    function isValidEmpireLeaderboardEntry(data) {
+      return data is map
+        && data.keys().hasAll([
+          'uid', 'username', 'netWorthWhiteCash', 'businessCount', 'propertyCount', 'updatedAtMs'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'netWorthWhiteCash', 'businessCount', 'propertyCount',
+          'vehicleCount', 'stockValueWhiteCash', 'cryptoValueBlackCash', 'updatedAtMs'
+        ])
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 24
+        && data.netWorthWhiteCash is number && data.netWorthWhiteCash >= 0 && data.netWorthWhiteCash <= 100000000000000
+        && data.businessCount is number && data.businessCount >= 0 && data.businessCount <= 5000
+        && data.propertyCount is number && data.propertyCount >= 0 && data.propertyCount <= 5000
+        && (!('vehicleCount' in data) || (data.vehicleCount is number && data.vehicleCount >= 0 && data.vehicleCount <= 5000))
+        && (!('stockValueWhiteCash' in data) || (data.stockValueWhiteCash is number && data.stockValueWhiteCash >= 0 && data.stockValueWhiteCash <= 10000000000000))
+        && (!('cryptoValueBlackCash' in data) || (data.cryptoValueBlackCash is number && data.cryptoValueBlackCash >= 0 && data.cryptoValueBlackCash <= 100000000000000))
+        && data.updatedAtMs is number && data.updatedAtMs >= 0 && data.updatedAtMs <= 10000000000000;
+    }
+
+    match /empireLeaderboard/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && request.query.limit <= 50;
+      allow create, update: if isOwner(uid)
+        && isValidId(uid)
+        && isValidEmpireLeaderboardEntry(incoming())
+        && incoming().uid == uid;
+      allow delete: if false;
+    }
+
+    match /empireConfig/{docId} {
+      allow get: if isSignedIn() && docId == 'economy';
+      allow list: if false;
+      allow create, update: if isEmpireAdmin() && docId == 'economy';
+      allow delete: if false;
+    }
+
+    match /empireAdminAudit/{logId} {
+      allow get, list: if isEmpireAdmin();
+      allow create: if isEmpireAdmin()
+        && isValidId(logId)
+        && incoming().id == logId;
+      allow update, delete: if false;
+    }
+
+    // ==================== BUSINESS EMPIRE — BY DOWNFALL ====================
+    match /empireStates/{uid} {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isValidId(uid)
+        && incoming().uid == uid
+        && incoming().schemaVersion == 3
+        && incoming().blackCash is number && incoming().blackCash >= 0 && incoming().blackCash <= 1000000000000
+        && incoming().whiteCash is number && incoming().whiteCash >= 0 && incoming().whiteCash <= 1000000000000
+        && incoming().be is number && incoming().be >= 0 && incoming().be <= 10000000
+        && incoming().dailyExchangeUsedBlack is number
+        && incoming().dailyExchangeUsedBlack >= 0
+        && incoming().dailyExchangeUsedBlack <= 500000;
+      allow update: if isOwner(uid)
+        && isValidId(uid)
+        && incoming().uid == uid
+        && existing().uid == uid
+        && incoming().schemaVersion == 3
+        && incoming().blackCash is number && incoming().blackCash >= 0 && incoming().blackCash <= 1000000000000
+        && incoming().whiteCash is number && incoming().whiteCash >= 0 && incoming().whiteCash <= 1000000000000
+        && incoming().be is number && incoming().be >= 0 && incoming().be <= 10000000
+        && incoming().dailyExchangeUsedBlack is number
+        && incoming().dailyExchangeUsedBlack >= 0
+        && incoming().dailyExchangeUsedBlack <= 500000
+        && incoming().rev >= existing().rev;
+      allow delete: if false;
+
+      match /receipts/{txId} {
+        allow get: if isOwner(uid) && isValidId(uid) && isValidId(txId);
+        allow list: if isOwner(uid) && isValidId(uid) && request.query.limit <= 50;
+        allow create: if isOwner(uid)
+          && isValidId(uid)
+          && isValidId(txId)
+          && incoming().txId == txId
+          && incoming().uid == uid;
+        allow update, delete: if false;
+      }
+
+      match /exchangeDaily/{dayKey} {
+        allow get: if isOwner(uid) && isValidId(uid) && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        allow list: if false;
+        allow create, update: if isOwner(uid)
+          && isValidId(uid)
+          && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && incoming().uid == uid
+          && incoming().dayKey == dayKey
+          && incoming().usedBlack is number
+          && incoming().usedBlack >= 0
+          && incoming().usedBlack <= 500000;
+        allow delete: if false;
+      }
+    }
+  }
+}

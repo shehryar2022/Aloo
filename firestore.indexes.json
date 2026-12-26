@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "aiAdVideos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "published", "order": "ASCENDING" },
+        { "fieldPath": "validationStatus", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -1,0 +1,1099 @@
+{
+  "entities": {
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Maps lowercase unique username to owning player UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["uid"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public player profile and live GDP leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "minLength": 3, "maxLength": 16, "pattern": "^[A-Za-z0-9_]{3,16}$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 16, "pattern": "^[a-z0-9_]{3,16}$" },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 3, "pattern": "^[A-Za-z]{2,3}$" },
+        "countryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "gdp": { "type": "number" },
+        "cash": { "type": "number" },
+        "gems": { "type": "number" },
+        "buddyCoins": { "type": "number", "minimum": 0 },
+        "level": { "type": "integer", "minimum": 1 },
+        "rank": { "type": "integer", "minimum": 0, "maximum": 25 },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "subTier": { "type": "string", "enum": ["", "daily", "weekly", "monthly"] },
+        "subExp": { "type": "number", "minimum": 0 },
+        "cosFrame": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "cosNameFx": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "cosBadge": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "cosAnim": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "cosLbAnim": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "eqStk": { "type": "string", "maxLength": 36, "pattern": "^[a-z0-9_]{0,36}$" },
+        "natDev": { "type": "number", "minimum": 0 },
+        "pop": { "type": "number", "minimum": 0 },
+        "techCount": { "type": "integer", "minimum": 0 },
+        "megaCount": { "type": "integer", "minimum": 0 },
+        "tradeScore": { "type": "number", "minimum": 0 },
+        "stability": { "type": "number", "minimum": 0, "maximum": 100 },
+        "avatarUrl": { "type": "string", "maxLength": 1024 },
+        "avatarVer": { "type": "integer", "minimum": 0 },
+        "stats": { "type": "object" }
+      },
+      "required": ["username", "usernameLower", "countryCode", "countryName", "gdp", "cash", "gems", "level", "rank", "lastSeen", "stats", "createdAt"]
+    },
+    "PlayerWallet": {
+      "title": "PlayerWallet",
+      "description": "Private authoritative wallet holding cash, gems, buddyCoins, stickers, and optimistic revision.",
+      "type": "object",
+      "properties": {
+        "cash": { "type": "number" },
+        "gems": { "type": "integer" },
+        "buddyCoins": { "type": "number", "minimum": 0 },
+        "lastBuddyClaimDay": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "stk": { "type": "object" },
+        "rev": { "type": "integer" },
+        "sid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "t": { "type": "string", "format": "date-time" },
+        "tradeId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["cash", "gems", "stk", "rev", "sid", "t"]
+    },
+    "PlayerSession": {
+      "title": "PlayerSession",
+      "description": "Single-active-session lock token for a player.",
+      "type": "object",
+      "properties": {
+        "sid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "t": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sid", "t"]
+    },
+    "PlayerSave": {
+      "title": "PlayerSave",
+      "description": "Owner-only full game state save snapshot with chunked v2Pack extension (220+ buildings, Lv 1-50 upgrades, 105+ techs across 18 branches, 20 policies, 70 stickers, 25 ranks, 18-commodity trade, resources, debt, diplomacy, events, and 15+ mega projects).",
+      "type": "object",
+      "properties": {
+        "save": { "type": "object" }
+      },
+      "required": ["save"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time Discord-style interactive notification for gifts, DMs, friend requests, Buddy Streaks, and Buddy Coin rewards.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["dm", "new_offer", "accepted", "rejected", "cancelled", "expired", "friend_request", "friend_accepted", "streak_maintained", "streak_at_risk", "buddy_coin_reward"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tradeId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "from": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 16 },
+        "fromCc": { "type": "string", "maxLength": 3 },
+        "fromAvatarUrl": { "type": "string", "maxLength": 1024 },
+        "linkTab": { "type": "string", "maxLength": 24 },
+        "linkSubTab": { "type": "string", "enum": ["lb", "friends", "dm"] },
+        "linkUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "text", "read", "from", "createdAt"]
+    },
+    "GovProject": {
+      "title": "GovProject",
+      "description": "Online-only timed government infrastructure mega project (max progress 3,600,000 ms).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["school", "hospital", "bridge", "highway", "spaceport", "fusion_grid", "metro_loop", "ai_corridor", "seawall_shield", "trade_canal", "smart_city", "intl_trade_corridor", "hsr_network", "mega_hydro", "intl_fin_district", "industrial_rev", "semicon_program", "health_transform", "edu_revolution", "agri_modernization", "tourism_dev"] },
+        "paid": { "type": "integer" },
+        "progressMs": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "done", "failed"] },
+        "claimed": { "type": "boolean" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "lastTickAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "type", "paid", "progressMs", "status", "claimed", "startedAt", "lastTickAt"]
+    },
+    "TradeOffer": {
+      "title": "TradeOffer",
+      "description": "Player-to-player gift offer with 2-minute expiration.",
+      "type": "object",
+      "properties": {
+        "from": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "to": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "fromCountry": { "type": "string", "maxLength": 3 },
+        "toCountry": { "type": "string", "maxLength": 3 },
+        "participants": { "type": "array" },
+        "offerCash": { "type": "number" },
+        "offerGems": { "type": "integer" },
+        "offerStk": { "type": "object" },
+        "reqCash": { "type": "number" },
+        "reqGems": { "type": "integer" },
+        "reqStk": { "type": "object" },
+        "message": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "cancelled", "expired"] },
+        "refunded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "resolvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["from", "to", "fromName", "toName", "fromCountry", "toCountry", "participants", "offerCash", "offerGems", "offerStk", "reqCash", "reqGems", "reqStk", "message", "status", "refunded", "createdAt", "expiresAt"]
+    },
+    "DailyLimit": {
+      "title": "DailyLimit",
+      "description": "Per-user daily gift limit tracker.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "count": { "type": "integer" }
+      },
+      "required": ["uid", "count"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request record between two players.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participants": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "cancelled"] },
+        "createdMs": { "type": "number" },
+        "updatedMs": { "type": "number" }
+      },
+      "required": ["fromUid", "toUid", "participants", "status", "createdMs", "updatedMs"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Accepted bidirectional friendship document keyed by sorted pairId.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "users": { "type": "array" },
+        "profiles": { "type": "object" },
+        "createdMs": { "type": "number" }
+      },
+      "required": ["pairId", "users", "createdMs"]
+    },
+    "BuddyStreak": {
+      "title": "BuddyStreak",
+      "description": "Mutual daily messaging Buddy Streak state for an accepted friend pair.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "users": { "type": "array" },
+        "streakCount": { "type": "integer", "minimum": 0 },
+        "lastCompletedDay": { "type": "string", "maxLength": 16 },
+        "dayActivityDay": { "type": "string", "maxLength": 16 },
+        "sentTodayByUser": { "type": "object" },
+        "updatedMs": { "type": "number" }
+      },
+      "required": ["pairId", "users", "streakCount", "lastCompletedDay", "dayActivityDay", "sentTodayByUser", "updatedMs"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "Private conversation summary & unread counter per friend pair.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "users": { "type": "array" },
+        "lastMessage": { "type": "string", "maxLength": 140 },
+        "lastSenderUid": { "type": "string", "maxLength": 128 },
+        "lastMs": { "type": "number" },
+        "unreadBy": { "type": "object" }
+      },
+      "required": ["pairId", "users", "lastMessage", "lastSenderUid", "lastMs", "unreadBy"]
+    },
+    "BlockedPlayer": {
+      "title": "BlockedPlayer",
+      "description": "Owner-only blocked player entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "createdMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "targetUid", "createdMs", "createdAt"]
+    },
+    "BuddyCoinClaim": {
+      "title": "BuddyCoinClaim",
+      "description": "Immutable daily +1 Buddy Coin claim ledger preventing duplicate daily Buddy Coin farming across multiple friends.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "dayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "pairId": { "type": "string", "maxLength": 260 },
+        "amount": { "type": "integer", "minimum": 1, "maximum": 1 },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dayKey", "pairId", "amount", "claimedAt"]
+    },
+    "PlayerReport": {
+      "title": "PlayerReport",
+      "description": "Abuse/harassment moderation report filed by a player.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128 },
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 48 },
+        "details": { "type": "string", "maxLength": 280 },
+        "createdMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "reporterUid", "targetUid", "reason", "createdMs", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Private 1-on-1 message between accepted non-blocked friends.",
+      "type": "object",
+      "properties": {
+        "from": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 16 },
+        "fromCc": { "type": "string", "maxLength": 3 },
+        "fromAvatarUrl": { "type": "string", "maxLength": 1024 },
+        "to": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "clientMsgId": { "type": "string", "maxLength": 128 },
+        "readBy": { "type": "object" },
+        "status": { "type": "string", "enum": ["sent", "delivered", "read"] },
+        "ms": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["from", "text", "createdAt"]
+    },
+    "ProvinceTransaction": {
+      "title": "ProvinceTransaction",
+      "description": "Immutable owner-only province unlock or budget allocation receipt.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["unlock", "alloc"] },
+        "provId": { "type": "string", "pattern": "^prov_([1-9]|10)$" },
+        "slot": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "finalPrice": { "type": "number", "minimum": 0 },
+        "discountPct": { "type": "number", "minimum": 0, "maximum": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "txId", "kind", "provId", "slot", "finalPrice", "discountPct", "createdAt"]
+    },
+    "ProvinceLeaderboardEntry": {
+      "title": "ProvinceLeaderboardEntry",
+      "description": "Public province ranking entry owned by a player.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "countryCode": { "type": "string", "maxLength": 3 },
+        "provId": { "type": "string", "pattern": "^prov_([1-9]|10)$" },
+        "slot": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "flagId": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "gdp": { "type": "number", "minimum": 0 },
+        "pop": { "type": "number", "minimum": 0.5 },
+        "hap": { "type": "number", "minimum": 0, "maximum": 100 },
+        "dev": { "type": "number", "minimum": 1, "maximum": 100 },
+        "emp": { "type": "number", "minimum": 0, "maximum": 100 },
+        "overallScore": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerName", "countryCode", "provId", "slot", "name", "flagId", "color", "gdp", "pop", "hap", "dev", "emp", "overallScore", "updatedAt"]
+    },
+    "RewardClaim": {
+      "title": "RewardClaim",
+      "description": "Immutable permanent claim ledger and canonical anti-repeat lock entry preventing duplicate or recycled reward claims.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "claimId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "daily_slot",
+            "weekly_mission",
+            "achievement",
+            "milestone",
+            "daily_quest",
+            "challenge",
+            "sub_daily",
+            "event_milestone",
+            "event_sub_choice",
+            "event_crate",
+            "event_mission",
+            "event_quest",
+            "event_weekly_winner",
+            "ad_milestone",
+            "canonical_lock"
+          ]
+        },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "periodKey": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "gemsAdded": { "type": "number", "minimum": 0 },
+        "cashAdded": { "type": "number", "minimum": 0 },
+        "buddyCoinsAdded": { "type": "number", "minimum": 0 },
+        "canonicalRewardKey": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "canonicalLockKeys": { "type": "array", "items": { "type": "string" } },
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["rewards", "events", "ads", "legacy_save"] },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "rewardType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rewardQuantity": { "type": "number", "minimum": 0 },
+        "rewardSummary": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "cosmeticsGranted": { "type": "array", "items": { "type": "string" } },
+        "crateGranted": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "subscriptionGranted": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "claimedAtMs": { "type": "number", "minimum": 0 },
+        "repeatable": { "type": "boolean" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "rewardId", "gemsAdded", "cashAdded", "claimedAt"]
+    },
+    "CosmeticReceipt": {
+      "title": "CosmeticReceipt",
+      "description": "Immutable cosmetic purchase receipt preventing duplicate purchases.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "diamondsPaid": { "type": "number", "minimum": 0 },
+        "coinsPaid": { "type": "number", "minimum": 0 },
+        "purchasedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "diamondsPaid", "coinsPaid", "purchasedAt"]
+    },
+    "EconomyReceipt": {
+      "title": "EconomyReceipt",
+      "description": "Immutable idempotent economy verification receipt.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["promote_rank", "cosmetic_item", "cosmetic_bundle", "reward_claim", "subscription", "queue_subscription", "booster", "sticker_crate", "sticker_unlock", "ad_milestone", "ad_reconcile", "offline_claim", "event_reward"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "cashDelta": { "type": "number" },
+        "gemsDelta": { "type": "number" },
+        "nextCash": { "type": "number", "minimum": 0 },
+        "nextGems": { "type": "number", "minimum": 0 },
+        "walletRev": { "type": "integer", "minimum": 1 },
+        "meta": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "uid", "kind", "targetId", "cashDelta", "gemsDelta", "nextCash", "nextGems", "walletRev", "createdAt"]
+    },
+    "PlayerAvatar": {
+      "title": "PlayerAvatar",
+      "description": "Dedicated compact WebP/JPEG avatar document (<= 100 KB) decoupled from leaderboard list queries.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 100000 },
+        "mimeType": { "type": "string", "enum": ["image/webp", "image/jpeg"] },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 102400 },
+        "ver": { "type": "integer", "minimum": 1 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dataUrl", "mimeType", "bytes", "ver", "updatedAt"]
+    },
+    "PushDevice": {
+      "title": "PushDevice",
+      "description": "Registered Android or Windows PWA push notification subscription for production app update alerts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "deviceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "token": { "type": "string", "minLength": 20, "maxLength": 4096 },
+        "platform": { "type": "string", "enum": ["android", "windows"] },
+        "browser": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[a-z0-9_\\-]{2,24}$" },
+        "installMode": { "type": "string", "enum": ["standalone", "browser"] },
+        "enabled": { "type": "boolean" },
+        "appVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "deviceId", "token", "platform", "browser", "installMode", "enabled", "appVersion", "createdAt", "updatedAt"]
+    },
+    "PlayerAdProgress": {
+      "title": "PlayerAdProgress",
+      "description": "Server-authoritative cumulative ad progress and milestone counter.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cumulativeVerifiedAds": { "type": "integer", "minimum": 0 },
+        "aiCompletedAds": { "type": "integer", "minimum": 0 },
+        "lastAiCompletedDay": { "type": "string", "maxLength": 16 },
+        "lastVerifiedDay": { "type": "string", "maxLength": 16 },
+        "lastVerifiedAtMs": { "type": "number", "minimum": 0 },
+        "updatedAtMs": { "type": "number", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "cumulativeVerifiedAds"]
+    },
+    "PlayerAdDaily": {
+      "title": "PlayerAdDaily",
+      "description": "Server-authoritative daily rewarded ad counter (Asia/Karachi).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "verifiedCount": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "updatedAtMs": { "type": "number", "minimum": 0 }
+      },
+      "required": ["uid", "dayKey", "verifiedCount"]
+    },
+    "PlayerAdClaim": {
+      "title": "PlayerAdClaim",
+      "description": "Server-authoritative one-time ad milestone claim receipt.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "milestoneId": { "type": "string", "enum": ["diamonds_5", "buddy_15", "weekly_sub_30"] },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "milestoneId", "claimedAt"]
+    },
+    "PlayerAdSession": {
+      "title": "PlayerAdSession",
+      "description": "Server-issued Google rewarded ad session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "status": { "type": "string" }
+      },
+      "required": ["sessionId", "uid", "status"]
+    },
+    "PlayerAdEvent": {
+      "title": "PlayerAdEvent",
+      "description": "Immutable SSV ad event ledger.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "uid": { "type": "string" }
+      },
+      "required": ["eventId", "uid"]
+    },
+    "AiAdVideo": {
+      "title": "AiAdVideo",
+      "description": "Original CETY AI promotional video metadata and two-stage validation state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 90 },
+        "description": { "type": "string", "maxLength": 280 },
+        "theme": { "type": "string" },
+        "videoUrl": { "type": "string", "maxLength": 1024 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1024 },
+        "durationSec": { "type": "integer", "minimum": 5, "maximum": 180 },
+        "validationStatus": { "type": "string", "enum": ["untested", "server_checked", "validated", "failed"] },
+        "published": { "type": "boolean" }
+      },
+      "required": ["id", "title", "videoUrl", "thumbnailUrl", "durationSec", "validationStatus", "published"]
+    },
+    "AiAdGlobalDaily": {
+      "title": "AiAdGlobalDaily",
+      "description": "Shared global 50-slot daily inventory and active reservations per Asia/Karachi day.",
+      "type": "object",
+      "properties": {
+        "dayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "totalSlots": { "type": "integer", "minimum": 50, "maximum": 50 },
+        "completedCount": { "type": "integer", "minimum": 0, "maximum": 50 },
+        "reservations": { "type": "object" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["dayKey", "totalSlots", "completedCount", "reservations"]
+    },
+    "PlayerAiAdDaily": {
+      "title": "PlayerAiAdDaily",
+      "description": "Server-authoritative player daily AI video ad limit counter (max 5/day).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "dayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "completedCount": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "activeSessionId": { "type": "string" }
+      },
+      "required": ["uid", "dayKey", "completedCount"]
+    },
+    "PlayerAiAdSession": {
+      "title": "PlayerAiAdSession",
+      "description": "Server-issued AI promotional video playback session.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "videoId": { "type": "string" },
+        "status": { "type": "string", "enum": ["reserved", "playing", "completed", "expired", "cancelled", "failed"] }
+      },
+      "required": ["sessionId", "uid", "videoId", "status"]
+    },
+    "PlayerAiAdCompletion": {
+      "title": "PlayerAiAdCompletion",
+      "description": "Immutable anti-replay AI video ad completion receipt.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "videoId": { "type": "string" },
+        "dayKey": { "type": "string" }
+      },
+      "required": ["sessionId", "uid", "videoId", "dayKey"]
+    },
+    "PlayerAiAdRestriction": {
+      "title": "PlayerAiAdRestriction",
+      "description": "Server-authoritative 30-minute temporary account restriction on confirmed deliberate abuse.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "restrictedUntilMs": { "type": "number" },
+        "reason": { "type": "string" }
+      },
+      "required": ["uid", "active", "restrictedUntilMs"]
+    },
+    "PlayerAiAdAbuse": {
+      "title": "PlayerAiAdAbuse",
+      "description": "Server-only AI ad abuse strike ledger.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "strikes": { "type": "array" }
+      },
+      "required": ["uid", "strikes"]
+    },
+    "PlayerAiAdAppeal": {
+      "title": "PlayerAiAdAppeal",
+      "description": "Player-submitted restriction appeal record.",
+      "type": "object",
+      "properties": {
+        "appealId": { "type": "string" },
+        "uid": { "type": "string" },
+        "message": { "type": "string", "maxLength": 280 }
+      },
+      "required": ["appealId", "uid", "message"]
+    },
+    "EconomyRestriction": {
+      "title": "EconomyRestriction",
+      "description": "Server-authoritative 30-minute temporary economy restriction state triggered on confirmed exploit bypasses.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "reason": { "type": "string" },
+        "violationCode": { "type": "string" },
+        "restrictedAtMs": { "type": "number" },
+        "restrictedUntilMs": { "type": "number" },
+        "violationCount": { "type": "integer", "minimum": 0 },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["uid", "active", "restrictedUntilMs"]
+    },
+    "EconomySession": {
+      "title": "EconomySession",
+      "description": "Server-authoritative active tick and offline-claim timestamp anchor preventing background mining and duplicate offline claims.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "sid": { "type": "string" },
+        "dayKey": { "type": "string" },
+        "activeSecToday": { "type": "integer", "minimum": 0 },
+        "lastActiveTickMs": { "type": "number" },
+        "lastOfflineClaimMs": { "type": "number" },
+        "lastTaxPool": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["uid"]
+    },
+    "EconomyAbuse": {
+      "title": "EconomyAbuse",
+      "description": "Server-only economy violation counter.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "violationCount": { "type": "integer", "minimum": 0 },
+        "lastCode": { "type": "string" },
+        "lastAtMs": { "type": "number" }
+      },
+      "required": ["uid", "violationCount"]
+    },
+    "EconomyViolation": {
+      "title": "EconomyViolation",
+      "description": "Server-only audit trail recording confirmed economy anti-cheat violations and restriction windows.",
+      "type": "object",
+      "properties": {
+        "violationId": { "type": "string" },
+        "uid": { "type": "string" },
+        "code": { "type": "string" },
+        "reason": { "type": "string" },
+        "triggeredAtMs": { "type": "number" },
+        "restrictedUntilMs": { "type": "number" },
+        "evidence": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["violationId", "uid", "code", "triggeredAtMs", "restrictedUntilMs"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-managed admin access record.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["enabled"]
+    },
+    "SeasonalEventConfig": {
+      "title": "SeasonalEventConfig",
+      "description": "Server-authoritative seasonal event schedule, rules, missions, quests, milestones, and economy budget.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "active", "paused", "completed"] },
+        "published": { "type": "boolean" },
+        "noDailyLoginRewards": { "type": "boolean" },
+        "durationDays": { "type": "integer", "minimum": 1, "maximum": 90 },
+        "startAtMs": { "type": "number", "minimum": 0 },
+        "endAtMs": { "type": "number", "minimum": 1 },
+        "weeklyPrizeBuddyCoins": { "type": "integer", "minimum": 10, "maximum": 10 }
+      },
+      "required": ["id", "title", "status", "published", "noDailyLoginRewards", "durationDays", "startAtMs", "endAtMs", "weeklyPrizeBuddyCoins"]
+    },
+    "EventParticipant": {
+      "title": "EventParticipant",
+      "description": "Owner-only seasonal event progression, verified claims, crates, inventory, adaptive snapshots, and weekly point buckets.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "overallPoints": { "type": "integer", "minimum": 0, "maximum": 200000 },
+        "weeklyPointsByWeek": { "type": "object" },
+        "claimedMissions": { "type": "object" },
+        "claimedQuestSteps": { "type": "object" },
+        "claimedMilestones": { "type": "object" },
+        "claimedWeeklyWins": { "type": "object" },
+        "crates": { "type": "object" },
+        "inventory": { "type": "object" },
+        "crateHistory": { "type": "array" },
+        "acceptedMissions": { "type": "object" },
+        "adaptiveTier": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced", "Expert", "Elite", "Trillion-tier"] },
+        "subscriptionRewardClaim": { "type": "object" },
+        "updatedAtMs": { "type": "number", "minimum": 0 }
+      },
+      "required": ["uid", "eventId", "overallPoints", "updatedAtMs"]
+    },
+    "EventLeaderboardEntry": {
+      "title": "EventLeaderboardEntry",
+      "description": "Public seasonal event weekly and overall standings entry with deterministic tie-breaker timestamp.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "countryCode": { "type": "string", "minLength": 2, "maxLength": 3 },
+        "countryName": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "overallPoints": { "type": "integer", "minimum": 0, "maximum": 200000 },
+        "weeklyPoints": { "type": "integer", "minimum": 0, "maximum": 200000 },
+        "weekIndex": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "reachedWeeklyAtMs": { "type": "number", "minimum": 0 },
+        "updatedAtMs": { "type": "number", "minimum": 0 }
+      },
+      "required": ["uid", "username", "countryCode", "overallPoints", "weeklyPoints", "weekIndex", "reachedWeeklyAtMs", "updatedAtMs"]
+    },
+    "EventWeeklyWinner": {
+      "title": "EventWeeklyWinner",
+      "description": "Finalized weekly competition winner record with fixed 10 Buddy Coins prize.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "weekIndex": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "winnerUid": { "type": "string" },
+        "winningPoints": { "type": "integer", "minimum": 0, "maximum": 200000 },
+        "prizeBuddyCoins": { "type": "integer", "minimum": 10, "maximum": 10 },
+        "finalizedAtMs": { "type": "number" },
+        "claimedAtMs": { "type": "number" },
+        "placements": { "type": "array" },
+        "distributionStatus": { "type": "string", "enum": ["completed", "partial", "pending"] },
+        "lastDistributionAtMs": { "type": "number" }
+      },
+      "required": ["eventId", "weekIndex", "winnerUid", "winningPoints", "prizeBuddyCoins", "finalizedAtMs"]
+    },
+    "EventPointLedgerEntry": {
+      "title": "EventPointLedgerEntry",
+      "description": "Immutable point and reward audit transaction entry for seasonal events.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string" },
+        "eventId": { "type": "string" },
+        "uid": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["mission", "quest_step", "milestone", "weekly_winner", "admin_adjustment", "crate_open", "sub_choice"] },
+        "sourceId": { "type": "string" },
+        "overallPointsDelta": { "type": "integer" },
+        "weeklyPointsDelta": { "type": "integer" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["txId", "eventId", "uid", "sourceType", "sourceId", "overallPointsDelta", "weeklyPointsDelta", "createdAtMs"]
+    },
+    "EventAuditLog": {
+      "title": "EventAuditLog",
+      "description": "Admin-only seasonal event configuration, publish, pause, closure, and winner finalization audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "action": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "eventId", "actorUid", "action", "summary", "createdAtMs"]
+    },
+    "EventSuspiciousActivity": {
+      "title": "EventSuspiciousActivity",
+      "description": "Admin-only seasonal event anti-cheat alert log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventId": { "type": "string" },
+        "uid": { "type": "string" },
+        "code": { "type": "string" },
+        "reason": { "type": "string" },
+        "detail": { "type": "string" },
+        "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+        "createdAtMs": { "type": "number" },
+        "resolved": { "type": "boolean" }
+      },
+      "required": ["id", "eventId", "uid", "code", "reason", "createdAtMs", "resolved"]
+    },
+    "BuddyCoinTx": {
+      "title": "BuddyCoinTx",
+      "description": "Immutable server-recorded Buddy Coins earn/spend transaction audit ledger.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "direction": { "type": "string", "enum": ["earn", "spend", "reconcile"] },
+        "amount": { "type": "number", "minimum": 0 },
+        "signedDelta": { "type": "number" },
+        "source": { "type": "string", "maxLength": 64 },
+        "sourceLabel": { "type": "string", "maxLength": 140 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "previousBalance": { "type": "number", "minimum": 0 },
+        "updatedBalance": { "type": "number", "minimum": 0 },
+        "walletRev": { "type": "integer", "minimum": 0 },
+        "createdAtMs": { "type": "number", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "uid", "direction", "amount", "signedDelta", "source", "previousBalance", "updatedBalance", "createdAtMs", "createdAt"]
+    },
+    "BuddyCoinFlag": {
+      "title": "BuddyCoinFlag",
+      "description": "Server-only evidence-based Buddy Coins anti-cheat review flag (never auto-declares cheating).",
+      "type": "object",
+      "properties": {
+        "flagId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["SUSPICIOUS_BALANCE_INCREASE", "DUPLICATE_REWARD_ATTEMPT", "UNAUTHORIZED_CLIENT_CHANGE", "IMPOSSIBLE_EARNING_PATTERN"] },
+        "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["flagged_for_review", "reviewed_cleared", "reviewed_monitoring", "resolved"] },
+        "source": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 240 },
+        "txId": { "type": "string", "maxLength": 128 },
+        "previousBalance": { "type": "number", "minimum": 0 },
+        "updatedBalance": { "type": "number", "minimum": 0 },
+        "delta": { "type": "number" },
+        "evidence": { "type": "object" },
+        "createdAtMs": { "type": "number", "minimum": 0 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["flagId", "uid", "type", "severity", "status", "source", "reason", "createdAtMs", "createdAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "Server-only production release version metadata for push notification announcements.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string" },
+        "buildId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version"]
+    },
+    "EmpireState": {
+      "title": "EmpireState",
+      "description": "Owner-only Business Empire — By Downfall v3 game state holding 3 currencies (blackCash, whiteCash, be), businesses, properties, bank, market holdings, receipts, and legacy CETY archive.",
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "integer", "minimum": 3, "maximum": 3 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "blackCash": { "type": "number", "minimum": 0 },
+        "whiteCash": { "type": "number", "minimum": 0 },
+        "be": { "type": "integer", "minimum": 0 },
+        "dailyExchangeDayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dailyExchangeUsedBlack": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "rev": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["schemaVersion", "uid", "username", "blackCash", "whiteCash", "be", "dailyExchangeUsedBlack", "rev"]
+    },
+    "EmpireReceipt": {
+      "title": "EmpireReceipt",
+      "description": "Immutable per-transaction receipt index for idempotency and Digital Ownership Deeds.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string" },
+        "netWorth": { "type": "number", "minimum": 0 },
+        "createdAtMs": { "type": "number", "minimum": 0 }
+      },
+      "required": ["txId", "uid", "action", "createdAtMs"]
+    },
+    "EmpireExchangeDaily": {
+      "title": "EmpireExchangeDaily",
+      "description": "Daily Black Cash -> White Cash exchange quota ledger enforcing 500,000 BC/day per player.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "dayKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "usedBlack": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "updatedAtMs": { "type": "number", "minimum": 0 }
+      },
+      "required": ["uid", "dayKey", "usedBlack"]
+    }
+  },
+  "firestore": {
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Unique username lookup and reservation."
+    },
+    "/avatars/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerAvatar" },
+      "description": "Owner-writable compressed WebP profile avatar document."
+    },
+    "/players/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public player profile and leaderboard data."
+    },
+    "/players/{uid}/private/wallet": {
+      "schema": { "$ref": "#/entities/PlayerWallet" },
+      "description": "Private player wallet (owner-only)."
+    },
+    "/players/{uid}/private/session": {
+      "schema": { "$ref": "#/entities/PlayerSession" },
+      "description": "Single active session lock (owner-only)."
+    },
+    "/players/{uid}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Player inbox notifications."
+    },
+    "/players/{uid}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/GovProject" },
+      "description": "Player government construction projects."
+    },
+    "/players/{uid}/provinceTxs/{txId}": {
+      "schema": { "$ref": "#/entities/ProvinceTransaction" },
+      "description": "Legacy locked province transaction receipts (0 active code refs; read/write denied)."
+    },
+    "/players/{uid}/rewardClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/RewardClaim" },
+      "description": "Immutable reward claim receipts."
+    },
+    "/players/{uid}/cosmeticReceipts/{itemId}": {
+      "schema": { "$ref": "#/entities/CosmeticReceipt" },
+      "description": "Immutable cosmetic purchase receipts."
+    },
+    "/players/{uid}/economyReceipts/{txId}": {
+      "schema": { "$ref": "#/entities/EconomyReceipt" },
+      "description": "Immutable economy action receipts."
+    },
+    "/players/{uid}/blocked/{targetUid}": {
+      "schema": { "$ref": "#/entities/BlockedPlayer" },
+      "description": "Owner-only blocked player list."
+    },
+    "/players/{uid}/buddyCoinClaims/{dayKey}": {
+      "schema": { "$ref": "#/entities/BuddyCoinClaim" },
+      "description": "Server-only immutable daily +1 Buddy Coin reward claim ledger (owner read-only)."
+    },
+    "/players/{uid}/buddyCoinTxs/{txId}": {
+      "schema": { "$ref": "#/entities/BuddyCoinTx" },
+      "description": "Server-only immutable Buddy Coins transaction audit log (owner read-only)."
+    },
+    "/saves/{uid}": {
+      "schema": { "$ref": "#/entities/PlayerSave" },
+      "description": "Owner-only full game state save."
+    },
+    "/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/TradeOffer" },
+      "description": "Player-to-player gift offers."
+    },
+    "/dailyLimits/{limitId}": {
+      "schema": { "$ref": "#/entities/DailyLimit" },
+      "description": "Daily gift limit counter per user per day."
+    },
+    "/friendRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Player-to-player friend requests."
+    },
+    "/friendships/{pairId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Accepted friendships keyed by sorted pairId."
+    },
+    "/buddyStreaks/{pairId}": {
+      "schema": { "$ref": "#/entities/BuddyStreak" },
+      "description": "Mutual daily messaging Buddy Streaks."
+    },
+    "/dmThreads/{pairId}": {
+      "schema": { "$ref": "#/entities/DmThread" },
+      "description": "Direct message thread summaries and unread counts."
+    },
+    "/playerReports/{reportId}": {
+      "schema": { "$ref": "#/entities/PlayerReport" },
+      "description": "Write-only moderation reports."
+    },
+    "/dms/{pairId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Direct messages between accepted friends."
+    },
+    "/provinceLeaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/ProvinceLeaderboardEntry" },
+      "description": "Legacy locked province leaderboard entries (0 active code refs; read/write denied)."
+    },
+    "/pushDevices/{deviceId}": {
+      "schema": { "$ref": "#/entities/PushDevice" },
+      "description": "Owner-only Android & Windows FCM push notification device registrations."
+    },
+    "/players/{uid}/private/adProgress": {
+      "schema": { "$ref": "#/entities/PlayerAdProgress" },
+      "description": "Server-authoritative cumulative ad counter."
+    },
+    "/players/{uid}/adDaily/{dayKey}": {
+      "schema": { "$ref": "#/entities/PlayerAdDaily" },
+      "description": "Server-authoritative Google rewarded ad daily counter."
+    },
+    "/players/{uid}/adClaims/{milestoneId}": {
+      "schema": { "$ref": "#/entities/PlayerAdClaim" },
+      "description": "Server-authoritative one-time ad milestone claims."
+    },
+    "/players/{uid}/adSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PlayerAdSession" },
+      "description": "Server-only Google rewarded ad sessions."
+    },
+    "/players/{uid}/adEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/PlayerAdEvent" },
+      "description": "Server-only SSV ad completion receipts."
+    },
+    "/aiAdVideos/{videoId}": {
+      "schema": { "$ref": "#/entities/AiAdVideo" },
+      "description": "Original CETY AI promotional video catalog."
+    },
+    "/aiAdGlobalDaily/{dayKey}": {
+      "schema": { "$ref": "#/entities/AiAdGlobalDaily" },
+      "description": "Shared 50-slot global daily inventory per Asia/Karachi calendar day."
+    },
+    "/players/{uid}/aiAdDaily/{dayKey}": {
+      "schema": { "$ref": "#/entities/PlayerAiAdDaily" },
+      "description": "Server-authoritative player daily AI video ad limit counter."
+    },
+    "/players/{uid}/aiAdSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PlayerAiAdSession" },
+      "description": "Server-authoritative AI promotional video playback session."
+    },
+    "/players/{uid}/aiAdCompletions/{sessionId}": {
+      "schema": { "$ref": "#/entities/PlayerAiAdCompletion" },
+      "description": "Server-only immutable AI promotional video completion receipt."
+    },
+    "/players/{uid}/private/aiAdRestriction": {
+      "schema": { "$ref": "#/entities/PlayerAiAdRestriction" },
+      "description": "Server-authoritative 30-minute temporary restriction status (owner get-only)."
+    },
+    "/players/{uid}/private/aiAdAbuse": {
+      "schema": { "$ref": "#/entities/PlayerAiAdAbuse" },
+      "description": "Server-only AI promotional video anti-abuse strike ledger."
+    },
+    "/players/{uid}/aiAdAppeals/{appealId}": {
+      "schema": { "$ref": "#/entities/PlayerAiAdAppeal" },
+      "description": "Restriction appeal records."
+    },
+    "/players/{uid}/private/economyRestriction": {
+      "schema": { "$ref": "#/entities/EconomyRestriction" },
+      "description": "Server-authoritative 30-minute temporary economy restriction status (owner get-only)."
+    },
+    "/players/{uid}/private/economySession": {
+      "schema": { "$ref": "#/entities/EconomySession" },
+      "description": "Server-authoritative session tick and offline-claim timestamp anchor (owner get-only)."
+    },
+    "/players/{uid}/private/economyAbuse": {
+      "schema": { "$ref": "#/entities/EconomyAbuse" },
+      "description": "Server-only economy anti-cheat violation counter."
+    },
+    "/players/{uid}/economyViolations/{violationId}": {
+      "schema": { "$ref": "#/entities/EconomyViolation" },
+      "description": "Server-written anti-cheat violation audit log (owner read-only)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Server-only admin role assignments."
+    },
+    "/appMeta/{docId}": {
+      "schema": { "$ref": "#/entities/AppMeta" },
+      "description": "Server-only release metadata for PWA push update broadcasts."
+    },
+    "/buddyCoinFlags/{flagId}": {
+      "schema": { "$ref": "#/entities/BuddyCoinFlag" },
+      "description": "Server-only evidence-based Buddy Coins anti-cheat investigation flags."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/SeasonalEventConfig" },
+      "description": "Seasonal event definitions and server-authoritative schedules."
+    },
+    "/events/{eventId}/participants/{uid}": {
+      "schema": { "$ref": "#/entities/EventParticipant" },
+      "description": "Owner-only seasonal event progression, points, and verified claim tracking."
+    },
+    "/events/{eventId}/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/EventLeaderboardEntry" },
+      "description": "Public seasonal event weekly and overall rankings."
+    },
+    "/events/{eventId}/weeks/{weekId}/leaderboard/{uid}": {
+      "schema": { "$ref": "#/entities/EventLeaderboardEntry" },
+      "description": "Isolated per-week Buddy Coin Week leaderboard entries (Weeks 1-4) created automatically on first verified weekly point claim."
+    },
+    "/events/{eventId}/weeklyWinners/{weekId}": {
+      "schema": { "$ref": "#/entities/EventWeeklyWinner" },
+      "description": "Finalized weekly competition winners (Weeks 1-4, fixed 10 Buddy Coins)."
+    },
+    "/events/{eventId}/pointLedger/{txId}": {
+      "schema": { "$ref": "#/entities/EventPointLedgerEntry" },
+      "description": "Immutable event point and reward claim transaction history."
+    },
+    "/events/{eventId}/auditLog/{logId}": {
+      "schema": { "$ref": "#/entities/EventAuditLog" },
+      "description": "Admin-only event management audit trail."
+    },
+    "/events/{eventId}/suspicious/{entryId}": {
+      "schema": { "$ref": "#/entities/EventSuspiciousActivity" },
+      "description": "Admin-only event anti-cheat and suspicious activity log."
+    },
+    "/empireStates/{uid}": {
+      "schema": { "$ref": "#/entities/EmpireState" },
+      "description": "Owner-only Business Empire — By Downfall primary v3 state document."
+    },
+    "/empireStates/{uid}/receipts/{txId}": {
+      "schema": { "$ref": "#/entities/EmpireReceipt" },
+      "description": "Immutable idempotent purchase receipt & ownership deed audit entry."
+    },
+    "/empireStates/{uid}/exchangeDaily/{dayKey}": {
+      "schema": { "$ref": "#/entities/EmpireExchangeDaily" },
+      "description": "Daily Black Cash conversion quota ledger (max 500,000 BC/day)."
+    }
+  }
+}

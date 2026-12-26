@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client", "node", "vite-plugin-pwa/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": [
+    "dist",
+    "src/App.tsx",
+    "src/city3d/CityEngine.ts",
+    "src/city3d/buildingModels.ts",
+    "src/city3d/buildingModels.test.ts",
+    "src/city3d/cityMaterials.ts",
+    "src/components/City3D.tsx",
+    "src/components/GraphicsSettingsPanel.tsx",
+    "src/components/modals/GameModals.tsx",
+    "src/components/shop/LandmarkPreviewCanvas.tsx",
+    "src/game/graphics.ts",
+    "src/game/graphics.test.ts"
+  ]
+}
